@@ -1,16 +1,16 @@
 # 项目信息 / Project information
 site_name: HBEU-OSC-CTF
-site_url: https://dff-ice.github.io/HBEU-OSC-CTF/
-site_author: 探姬,dff-ice
+site_url: https://qiuxingya.github.io/HBEU-OSC-CTF/
+site_author: HBEU-OSC, qiuxingya
 site_description: 开源免费、新手友好的CTF(Capture The Flag,夺旗赛)入门教程
 
 # 仓库信息 / Repository 
 repo_name: HBEU-OSC-CTF
-repo_url: https://github.com/dff-ice/HBEU-OSC-CTF
-edit_uri: https://github.com/dff-ice/HBEU-OSC-CTF/tree/main/docs/
+repo_url: https://github.com/qiuxingya/HBEU-OSC-CTF
+edit_uri: edit/main/docs/
 
 # 版权声明 / Copyright
-copyright: Copyright &copy; 2026 探姬 
+copyright: Copyright &copy; 2026 HBEU-OSC · 基于 Hello-CTF（探姬）二次创作
 
 # 自定义配置部分 / Configuration
 theme:
@@ -74,19 +74,20 @@ theme:
 
 # 额外配置
 extra:
-  disqus: 'open' # 评论系统
+  generator: false
 
-  generator: false  
+  # 评论系统（Giscus）：在 qiuxingya/HBEU-OSC-CTF 开启 Discussions 后填写 ID 并改为 true
+  giscus:
+    enabled: false
+    repo: qiuxingya/HBEU-OSC-CTF
+    repo_id: ""
+    category: comments
+    category_id: ""
 
   # 页脚社交媒体
   social:
     - icon: fontawesome/brands/github
-      link: https://github.com/dff-ice
-
-  # 谷歌分析
-  analytics:
-    provider: google
-    property: G-V9998CDNR1
+      link: https://github.com/qiuxingya
 
 # Plugins
 plugins:
@@ -98,16 +99,17 @@ plugins:
       css_style:
         width: "50%"
 
-# 构建时扫描带有 type: writeup 的 WP 页面并生成展示列表。
+# 构建时扫描带有 type: writeup 的 WP 页面并生成展示列表；同时由 nav 生成目录页数据与 AI 技能树索引。
 hooks:
   - hooks/generate_writeups.py
+  - hooks/generate_contents.py
+  - hooks/generate_skill_index.py
 
 # 扩展
 markdown_extensions:
   - attr_list
   - abbr
   - admonition
-  - attr_list
   - def_list
   - footnotes
   - md_in_html
@@ -136,8 +138,8 @@ markdown_extensions:
   - pymdownx.keys
   - pymdownx.magiclink:
       repo_url_shorthand: true
-      user: squidfunk
-      repo: mkdocs-material
+      user: qiuxingya
+      repo: HBEU-OSC-CTF
   - pymdownx.mark
   - pymdownx.smartsymbols
   - pymdownx.tabbed:
@@ -147,22 +149,11 @@ markdown_extensions:
   - pymdownx.tilde
 
 extra_javascript:
-# ----- SEO -----
-  - javascripts/baidu_SEO.js
-  
-# # ----- mathjax -----
-#   - javascripts/mathjax.js
-#   - https://polyfill.io/v3/polyfill.min.js?features=es6
-#   - https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js
-
 # ----- katex -----
   - javascripts/katex.js 
   # - https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.7/katex.min.js  
   - https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js
   - https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js
-
-# ----- 页面统计 -----
-  - javascripts/statis.js
 
 # ----- other -----
   # - shell/feedback-widget.js  # 暂时隐藏反馈小喇叭，保留恢复入口。

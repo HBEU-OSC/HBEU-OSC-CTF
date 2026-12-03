@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>文档目录 - Hello CTF</title>
+<title>文档目录 - HBEU-OSC CTF</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="icon" type="image/png" href="https://raw.githubusercontent.com/dff-ice/HBEU-OSC-CTF/main/docs/assets/images/favicon.png">
+<link rel="icon" type="image/png" href="../assets/images/favicon.png">
 <link rel="stylesheet" href="../shell/shell.css">
 <script>
   if (localStorage.getItem('hc-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
@@ -381,5 +381,117 @@
 <script src="../shell/shell.js"></script>
 <!-- active 传一个 NAV 中不存在的 key，目录页不高亮任何导航项 -->
 <script>Shell.mount({ active: "contents" });</script>
+<script>
+/* 从构建生成的 nav_data.json 动态渲染目录卡片；加载失败时保留页面静态骨架 */
+(function () {
+  var ICON_MAP = {
+    "快速开始": "i-flag",
+    "AI时代：在正式开始之前": "i-zap",
+    "前言": "i-book",
+    "环境设置": "i-wrench",
+    "MISC | 杂项": "i-puzzle",
+    "Web | 网络攻防": "i-globe",
+    "Crypto | 密码学": "i-lock",
+    "Reverse | 逆向工程": "i-cpu",
+    "Pwn | 二进制安全": "i-terminal",
+    "AWD | 攻防模式": "i-shield",
+    "AI | 人工智能安全": "i-bot",
+    "blockchain | 区块链安全": "i-link",
+    "附录": "i-tag"
+  };
+
+  function esc(s) {
+    return String(s || "").replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function splitTitle(raw) {
+    var idx = raw.indexOf("|");
+    if (idx === -1) return { main: raw.trim(), sub: "" };
+    return { main: raw.slice(0, idx).trim(), sub: raw.slice(idx + 1).trim() };
+  }
+
+  function flattenItems(items, out) {
+    (items || []).forEach(function (item) {
+      if (item.children) {
+        out.push({ group: true, title: item.title });
+        flattenItems(item.children, out);
+      } else {
+        out.push({ group: false, title: item.title, url: item.url, home: !!item.home });
+      }
+    });
+    return out;
+  }
+
+  function renderFlatList(rows) {
+    return '<ul class="toc">' + rows.map(function (row) {
+      if (row.group) {
+        return '<li class="sub-cap">' + esc(row.title) + "</li>";
+      }
+      var cls = row.home ? ' class="home"' : "";
+      return '<li><a' + cls + ' href="' + esc(row.url) + '">' + esc(row.title) +
+        ' <svg class="ic arr"><use href="#i-arrow"/></svg></a></li>';
+    }).join("") + "</ul>";
+  }
+
+  function splitColumns(rows, colCount) {
+    var cols = [];
+    var target = Math.ceil(rows.length / colCount);
+    var start = 0;
+    for (var c = 0; c < colCount; c++) {
+      if (c === colCount - 1) {
+        cols.push(rows.slice(start));
+      } else {
+        var end = Math.min(rows.length, start + target);
+        /* 避免把分组标题单独留在列尾 */
+        if (end > start + 1 && end < rows.length && rows[end - 1].group) {
+          end -= 1;
+        }
+        cols.push(rows.slice(start, end));
+        start = end;
+      }
+    }
+    return cols;
+  }
+
+  function renderSection(sec) {
+    var icon = ICON_MAP[sec.title] || "i-book";
+    var parts = splitTitle(sec.title);
+    var rows = flattenItems(sec.items, []);
+    var count = typeof sec.count === "number" ? sec.count : rows.filter(function (r) { return !r.group; }).length;
+    var wide = count >= 16;
+    var colCount = count >= 32 ? 3 : (wide ? 2 : 1);
+    var body = colCount > 1
+      ? '<div class="' + (colCount === 3 ? "cols-3" : "cols") + '">' +
+          splitColumns(rows, colCount).map(renderFlatList).join("") +
+        "</div>"
+      : renderFlatList(rows);
+
+    return '<section class="card' + (wide ? " wide" : "") + '">' +
+      '<div class="card-head">' +
+        '<svg class="ic"><use href="#' + esc(icon) + '"/></svg>' +
+        '<h2>' + esc(parts.main) + (parts.sub ? "<span>" + esc(parts.sub) + "</span>" : "") + "</h2>" +
+        '<span class="count">' + count + " 篇</span>" +
+      "</div>" +
+      body +
+    "</section>";
+  }
+
+  fetch("./nav_data.json")
+    .then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      return r.json();
+    })
+    .then(function (data) {
+      if (!data || !Array.isArray(data.sections) || !data.sections.length) return;
+      var grid = document.querySelector(".grid");
+      if (grid) grid.innerHTML = data.sections.map(renderSection).join("");
+    })
+    .catch(function () {
+      /* 保持页面内置静态目录作为降级兜底 */
+    });
+})();
+</script>
 </body>
 </html>

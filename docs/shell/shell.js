@@ -10,8 +10,14 @@
   "use strict";
 
   /* Resolve links from this script so project pages under a repository path work. */
+  const REPO = "qiuxingya/HBEU-OSC-CTF";
+  const COMMITS_CACHE_KEY = "hc-commits";
+  const COMMITS_CACHE_TTL = 10 * 60 * 1000;
   const SITE_ROOT = new URL("../", document.currentScript.src);
   const siteUrl = (path) => new URL(String(path || "").replace(/^\/+/, ""), SITE_ROOT).href;
+  const escapeHtml = (value) => String(value || "").replace(/[&<>"']/g, (ch) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch]
+  ));
 
   /* 全站导航定义（单一事实来源；增删入口只改这里） */
   const NAV = [
@@ -181,12 +187,36 @@
         document.getElementById("fpAnnounce").innerHTML = '<div class="fp-item">公告加载失败</div>';
       }
       try {
-        const commits = await (await fetch("https://api.github.com/repos/dff-ice/HBEU-OSC-CTF/commits?per_page=5")).json();
-        if (!Array.isArray(commits)) throw new Error("rate limited");
+        let commits = null;
+        try {
+          const cached = JSON.parse(sessionStorage.getItem(COMMITS_CACHE_KEY) || "null");
+          if (cached && Array.isArray(cached.items) && (Date.now() - cached.ts) < COMMITS_CACHE_TTL) {
+            commits = cached.items;
+          }
+        } catch (e) {}
+        if (!commits) {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+          try {
+            const resp = await fetch(
+              "https://api.github.com/repos/" + REPO + "/commits?per_page=5",
+              ctrl ? { signal: ctrl.signal } : undefined
+            );
+            commits = await resp.json();
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+          if (!Array.isArray(commits)) throw new Error("rate limited");
+          try {
+            sessionStorage.setItem(COMMITS_CACHE_KEY, JSON.stringify({ ts: Date.now(), items: commits }));
+          } catch (e) {}
+        }
         document.getElementById("fpCommits").innerHTML = commits.map(c => {
-          const msg = c.commit.message.split("\n")[0];
-          const d = new Date(c.commit.committer.date);
-          const date = String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+          const msg = escapeHtml((c.commit && c.commit.message ? c.commit.message : "").split("\n")[0]);
+          const d = new Date(c.commit && c.commit.committer ? c.commit.committer.date : "");
+          const date = isNaN(d.getTime())
+            ? ""
+            : String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
           return '<div class="fp-item"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + msg + '</span><span class="date">' + date + "</span></div>";
         }).join("");
         total += commits.length;
@@ -223,6 +253,13 @@
   }
   */
 
+  function loadAiWidget() {
+    if (window.__hcAiWidget) return;
+    const s = document.createElement("script");
+    s.src = siteUrl("shell/ai-widget.js");
+    document.body.appendChild(s);
+  }
+
   window.Shell = {
     /* 完整外壳：侧边栏 + 项目动态（首页 / 独立页用） */
     mount(opts) {
@@ -239,6 +276,7 @@
       var st = document.getElementById("searchToggle");
       if (st && window.ShellSearch) st.onclick = function () { window.ShellSearch.open(); };
       injectIcons();
+      loadAiWidget();
       // loadFeedbackWidget(); // 暂时隐藏反馈小喇叭，保留恢复入口。
       document.body.classList.add("shell-mounted");
     },
