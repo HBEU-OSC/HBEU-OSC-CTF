@@ -1,5 +1,6 @@
 """构建时解析 SKILL.md 与 docs/hc-skill/ 生成前端 AI 技能树路由表与分片正文包。"""
 
+from collections.abc import Mapping
 import json
 import logging
 import re
@@ -108,7 +109,7 @@ def _parse_directions(skill_md_path):
 def on_post_build(config):
     """生成 site/hc-skill/skill_router.json 与 site/hc-skill/bundles/<dir>.json。"""
     try:
-        if not isinstance(config, dict) or not config.get("docs_dir") or not config.get("site_dir"):
+        if not isinstance(config, Mapping) or not config.get("docs_dir") or not config.get("site_dir"):
             LOGGER.warning("缺少有效 docs_dir 或 site_dir，跳过生成技能树索引")
             return
         docs_dir = Path(config["docs_dir"])

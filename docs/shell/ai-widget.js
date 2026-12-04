@@ -5,7 +5,7 @@
    - 支持「标准 420px ↔ 宽屏 640px」一键切换与整页覆盖式 API 设置视图；
    - 支持「当前页面感知 + 站内 search_index.json 轻量 RAG」；
    - 支持「直答助教 / 启发导师」双教学模式、SSE 流式输出与划词「问 AI」；
-   - 配置与跨页对话历史保存在当前浏览器 localStorage。
+   - 非敏感界面配置保存在 localStorage；API Key 默认仅存内存（可选当前标签页 sessionStorage），对话历史仅存 sessionStorage，绝不落盘 localStorage。
    ============================================================ */
 (function () {
   "use strict";
@@ -1082,13 +1082,29 @@
   }
 
   /* ---------- API Key 独立存储（仅存内存 / 仅本次标签页，绝不落盘 localStorage） ---------- */
-  function loadSessionKey() {
-    try { return sessionStorage.getItem(SESSION_KEY) || ""; } catch (e) { return ""; }
+  function loadSessionKey(expectedHost) {
+    try {
+      var raw = sessionStorage.getItem(SESSION_KEY);
+      if (!raw) return "";
+      var parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || typeof parsed.key !== "string" || typeof parsed.host !== "string") {
+        sessionStorage.removeItem(SESSION_KEY);
+        return "";
+      }
+      var targetHost = String(expectedHost || "").toLowerCase();
+      if (!targetHost || parsed.host.toLowerCase() !== targetHost) return "";
+      return parsed.key;
+    } catch (e) {
+      try { sessionStorage.removeItem(SESSION_KEY); } catch (err) {}
+      return "";
+    }
   }
 
-  function saveSessionKey(key) {
+  function saveSessionKey(key, host) {
     try {
-      if (key) sessionStorage.setItem(SESSION_KEY, key);
+      var k = String(key || "").trim();
+      var h = String(host || "").toLowerCase().trim();
+      if (k && h) sessionStorage.setItem(SESSION_KEY, JSON.stringify({ host: h, key: k }));
       else sessionStorage.removeItem(SESSION_KEY);
     } catch (e) {}
   }
@@ -2503,7 +2519,7 @@
     var notice = (opts && opts.notice) || "";
     var nowStr = new Date().toLocaleString("zh-CN", { hour12: false });
     var hasMath = md.indexOf("$") >= 0 || md.indexOf("\\(") >= 0 || md.indexOf("\\[") >= 0;
-    var safeMdJson = JSON.stringify(md).replace(/</g, "\\u003c");
+    var safeMdJson = JSON.stringify(md).replace(/</g, "\\u003c").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
     return '<!DOCTYPE html><html lang="zh"><head><meta charset="utf-8">' +
       '<title>' + esc(pageTitle) + ' · CTF 学习笔记</title>' +
@@ -2579,6 +2595,54 @@
     return !/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/i.test(cfg.baseUrl || "");
   }
 
+  function extractHost(rawUrl) {
+    try {
+      return new URL(normalizeBaseUrl(rawUrl)).hostname.toLowerCase();
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function validateEndpoint(rawUrl, presetId) {
+    var normalized = normalizeBaseUrl(rawUrl);
+    var parsed;
+    try {
+      parsed = new URL(normalized);
+    } catch (e) {
+      return { ok: false, msg: "Base URL 格式不合法，请输入完整的 https:// 地址" };
+    }
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) {
+      return { ok: false, msg: "Base URL 不得包含凭据、查询参数或锚点片段" };
+    }
+    var host = parsed.hostname.toLowerCase();
+    var isLoopback = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
+    if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
+      return { ok: false, msg: "为防止密钥明文传输，仅允许 HTTPS（本机回环除外）" };
+    }
+    if (!OFFICIAL_HOSTS[host]) {
+      return { ok: false, msg: "为防止密钥外传，已禁止向非官方白名单域名「" + host + "」发送请求" };
+    }
+    if (presetId) {
+      var preset = PRESETS.find(function (item) { return item.id === presetId; });
+      if (preset) {
+        if (preset.id === "ollama" && !isLoopback) {
+          return { ok: false, msg: "本地 Ollama 预设仅允许访问本机回环地址" };
+        }
+        if (preset.id !== "ollama" && normalized !== normalizeBaseUrl(preset.baseUrl)) {
+          return { ok: false, msg: "非本地预设必须使用官方固定接口地址：" + preset.baseUrl };
+        }
+      }
+    }
+    return { ok: true, url: normalized, host: host, isLoopback: isLoopback };
+  }
+
+  function resolveAuthHeader(apiKey, keyHost, endpointCheck) {
+    if (!endpointCheck || !endpointCheck.ok || endpointCheck.isLoopback) return "";
+    var k = String(apiKey || "").trim();
+    if (!k || !keyHost || String(keyHost).toLowerCase() !== endpointCheck.host) return "";
+    return "Bearer " + k;
+  }
+
   /* ---------- UI 挂载 ---------- */
   function mount() {
     var style = document.createElement("style");
@@ -2602,8 +2666,9 @@
     };
     function curMode() { return cfg.mode === "interactive" ? "interactive" : "direct"; }
     function curSession() { return sessions[curMode()]; }
-    var runtimeApiKey = cfg.storageMode === "session" ? loadSessionKey() : "";
-    var confirmedHosts = {};
+    var runtimeApiKeyHost = extractHost(cfg.baseUrl);
+    var runtimeApiKey = cfg.storageMode === "session" ? loadSessionKey(runtimeApiKeyHost) : "";
+    if (!runtimeApiKey) runtimeApiKeyHost = "";
     var settingsOpen = false;
     var histDrawerOpen = false;
     var settingsCloseTimer = 0;
@@ -3133,28 +3198,11 @@
           if (p.baseUrl) baseEl.value = p.baseUrl;
           if (p.model) modelEl.value = p.model;
           renderPresets();
+          syncKeyInputPlaceholder();
           statusEl.textContent = "";
           statusEl.className = "hc-ai-status";
         };
       });
-    }
-
-    function validateAndConfirmEndpoint(rawUrl) {
-      var parsed;
-      try {
-        parsed = new URL(normalizeBaseUrl(rawUrl));
-      } catch (e) {
-        return { ok: false, msg: "Base URL 格式不合法，请输入完整的 https:// 地址" };
-      }
-      var host = parsed.hostname.toLowerCase();
-      var isLoopback = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
-      if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
-        return { ok: false, msg: "为防止密钥明文传输，仅允许 HTTPS（本机回环除外）" };
-      }
-      if (!OFFICIAL_HOSTS[host]) {
-        return { ok: false, msg: "为防止密钥外传，已禁止向非官方白名单域名「" + host + "」发送请求" };
-      }
-      return { ok: true, url: normalizeBaseUrl(rawUrl) };
     }
 
     function syncStoreModeUI() {
@@ -3191,7 +3239,9 @@
 
     function syncKeyInputPlaceholder() {
       keyEl.value = "";
-      keyEl.placeholder = runtimeApiKey
+      var curHost = extractHost(baseEl ? baseEl.value : cfg.baseUrl);
+      var hasBoundKey = Boolean(runtimeApiKey && curHost && runtimeApiKeyHost === curHost);
+      keyEl.placeholder = hasBoundKey
         ? "已保存密钥（不可查看），留空保持不变，输入新值可覆盖"
         : "sk-...";
     }
@@ -3631,7 +3681,7 @@
         return;
       }
 
-      var endpointCheck = validateAndConfirmEndpoint(cfg.baseUrl);
+      var endpointCheck = validateEndpoint(cfg.baseUrl, cfg.preset);
       if (!endpointCheck.ok) {
         openSettings(true);
         statusEl.textContent = endpointCheck.msg;
@@ -3724,7 +3774,8 @@
         );
 
         var headers = { "Content-Type": "application/json" };
-        if (runtimeApiKey) headers["Authorization"] = "Bearer " + runtimeApiKey.trim();
+        var authHeader = resolveAuthHeader(runtimeApiKey, runtimeApiKeyHost, endpointCheck);
+        if (authHeader) headers["Authorization"] = authHeader;
 
         var reqBody = {
           model: cfg.model.trim(),
@@ -3738,6 +3789,7 @@
           headers: headers,
           credentials: "omit",
           referrerPolicy: "no-referrer",
+          redirect: "error",
           signal: ctrl.signal,
           body: JSON.stringify(reqBody)
         });
@@ -4227,7 +4279,7 @@
       modal.innerHTML =
         '<div class="hc-ai-note-dialog" role="dialog" aria-label="学习笔记预览">' +
           '<button type="button" class="hc-ai-note-mclose" title="关闭预览">关闭预览</button>' +
-          '<iframe class="hc-ai-note-frame" title="CTF 学习笔记预览"></iframe>' +
+          '<iframe class="hc-ai-note-frame" sandbox="allow-scripts allow-modals" title="CTF 学习笔记预览"></iframe>' +
         "</div>";
       document.body.appendChild(modal);
       var frame = modal.querySelector(".hc-ai-note-frame");
@@ -4299,7 +4351,7 @@
       var hasApiCfg = Boolean(normalizeBaseUrl(cfg.baseUrl) && String(cfg.model || "").trim() && (!isPresetNeedKey(cfg) || String(runtimeApiKey || "").trim()));
 
       if (hasApiCfg) {
-        var endpointCheck = validateAndConfirmEndpoint(cfg.baseUrl);
+        var endpointCheck = validateEndpoint(cfg.baseUrl, cfg.preset);
         if (endpointCheck.ok) {
           try {
             var reqMsgs = buildNoteRequestMessages(list, pageTitle, refsAndSkills, {
@@ -4308,12 +4360,14 @@
               directHistory: directList
             });
             var headers = { "Content-Type": "application/json" };
-            if (runtimeApiKey) headers["Authorization"] = "Bearer " + runtimeApiKey.trim();
+            var authHeader = resolveAuthHeader(runtimeApiKey, runtimeApiKeyHost, endpointCheck);
+            if (authHeader) headers["Authorization"] = authHeader;
             var resp = await fetch(endpointCheck.url + "/chat/completions", {
               method: "POST",
               headers: headers,
               credentials: "omit",
               referrerPolicy: "no-referrer",
+              redirect: "error",
               body: JSON.stringify({
                 model: cfg.model.trim(),
                 messages: reqMsgs,
@@ -4356,6 +4410,7 @@
           noteWin.document.open();
           noteWin.document.write(printHtml);
           noteWin.document.close();
+          try { noteWin.opener = null; } catch (e) {}
         } else if (modalPreview) {
           modalPreview.setHtml(printHtml);
         }
@@ -4405,7 +4460,8 @@
 
     clearKeyEl.onclick = function () {
       runtimeApiKey = "";
-      saveSessionKey("");
+      runtimeApiKeyHost = "";
+      saveSessionKey("", "");
       saveLocalKey("");
       ["direct", "interactive"].forEach(function (m) {
         finalizeActiveStream(m);
@@ -4432,25 +4488,33 @@
     };
 
     panel.querySelector("#hcAiSave").onclick = function () {
-      var endpointCheck = validateAndConfirmEndpoint(baseEl.value);
+      var endpointCheck = validateEndpoint(baseEl.value, cfg.preset);
       if (!endpointCheck.ok) {
         statusEl.textContent = endpointCheck.msg;
         statusEl.className = "hc-ai-status err";
         return;
       }
       var typedKey = keyEl.value.trim();
-      var effectiveKey = typedKey || runtimeApiKey;
       cfg.baseUrl = endpointCheck.url;
       cfg.model = modelEl.value.trim();
-      runtimeApiKey = effectiveKey;
       saveLocalKey("");
 
-      if (cfg.storageMode === "session") {
-        saveSessionKey(effectiveKey);
-        statusEl.textContent = "已保存到当前标签页会话（密钥已隐藏，关页销毁）";
+      if (endpointCheck.isLoopback) {
+        runtimeApiKey = "";
+        runtimeApiKeyHost = "";
+        saveSessionKey("", "");
+        statusEl.textContent = "已保存本地 Ollama 配置（免密钥，不发送云端 Key）";
       } else {
-        saveSessionKey("");
-        statusEl.textContent = "已仅存内存（刷新页面或关闭标签页即销毁）";
+        var effectiveKey = typedKey || (runtimeApiKeyHost === endpointCheck.host ? runtimeApiKey : "");
+        runtimeApiKey = effectiveKey;
+        runtimeApiKeyHost = effectiveKey ? endpointCheck.host : "";
+        if (cfg.storageMode === "session") {
+          saveSessionKey(effectiveKey, runtimeApiKeyHost);
+          statusEl.textContent = "已保存到当前标签页会话（密钥已隐藏，关页销毁）";
+        } else {
+          saveSessionKey("", "");
+          statusEl.textContent = "已仅存内存（刷新页面或关闭标签页即销毁）";
+        }
       }
       saveCfg(cfg);
       syncKeyInputPlaceholder();
@@ -4461,9 +4525,8 @@
     };
 
     panel.querySelector("#hcAiTest").onclick = async function () {
-      var key = keyEl.value.trim() || runtimeApiKey;
       var model = modelEl.value.trim();
-      var endpointCheck = validateAndConfirmEndpoint(baseEl.value);
+      var endpointCheck = validateEndpoint(baseEl.value, cfg.preset);
       if (!endpointCheck.ok) {
         statusEl.textContent = endpointCheck.msg;
         statusEl.className = "hc-ai-status err";
@@ -4478,12 +4541,17 @@
       statusEl.className = "hc-ai-status";
       try {
         var headers = { "Content-Type": "application/json" };
-        if (key) headers["Authorization"] = "Bearer " + key;
+        var typedTestKey = keyEl.value.trim();
+        var testKey = typedTestKey || runtimeApiKey;
+        var testKeyHost = typedTestKey ? endpointCheck.host : runtimeApiKeyHost;
+        var authHeader = resolveAuthHeader(testKey, testKeyHost, endpointCheck);
+        if (authHeader) headers["Authorization"] = authHeader;
         var r = await fetch(endpointCheck.url + "/chat/completions", {
           method: "POST",
           headers: headers,
           credentials: "omit",
           referrerPolicy: "no-referrer",
+          redirect: "error",
           body: JSON.stringify({ model: model, messages: [{ role: "user", content: "hi" }], max_tokens: 8 })
         });
         if (!r.ok) throw new Error("HTTP " + r.status);

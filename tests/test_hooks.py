@@ -1,3 +1,4 @@
+from collections import UserDict
 import json
 import sys
 import tempfile
@@ -35,7 +36,7 @@ class HookResilienceTests(unittest.TestCase):
             (web_dir / "broken.md").write_bytes(b"\xff\xfe\xfd")
 
             generate_skill_index.on_post_build(
-                {"docs_dir": str(docs_dir), "site_dir": str(site_dir), "use_directory_urls": True}
+                UserDict({"docs_dir": str(docs_dir), "site_dir": str(site_dir), "use_directory_urls": True})
             )
             router = site_dir / "hc-skill" / "skill_router.json"
             bundle = site_dir / "hc-skill" / "bundles" / "web.json"

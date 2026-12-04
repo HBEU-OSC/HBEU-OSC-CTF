@@ -11,7 +11,7 @@ const mountIdx = src.indexOf("  /* ---------- UI 挂载 ---------- */");
 assert(iifeStart >= 0 && mountIdx > iifeStart, "找不到纯函数截取区间");
 
 let head = src.slice(iifeStart, mountIdx);
-head += "\nwindow.__sec = { DEFAULT_CFG, PRESETS, OFFICIAL_HOSTS, MAX_SAVED_SESSIONS, loadCfg, loadSessionStore, saveSessionStore, upsertSessionInStore, renderInlineMarkdown, renderMarkdown, resolveMarkdownHref };\n})();";
+head += "\nwindow.__sec = { DEFAULT_CFG, PRESETS, OFFICIAL_HOSTS, MAX_SAVED_SESSIONS, loadCfg, loadSessionStore, saveSessionStore, upsertSessionInStore, renderInlineMarkdown, renderMarkdown, resolveMarkdownHref, extractHost, validateEndpoint, resolveAuthHeader, loadSessionKey, saveSessionKey };\n})();";
 
 const localMap = {
   "hc-ai-local-key-v1": "sk-legacy-leak-test",
@@ -76,6 +76,33 @@ assert.strictEqual(fetchBlocks.length, 3, "应覆盖全部 3 处第三方 API fe
 fetchBlocks.forEach((blk) => {
   assert(blk.includes('credentials: "omit"'), "第三方 API 请求必须禁用凭证: " + blk);
   assert(blk.includes('referrerPolicy: "no-referrer"'), "第三方 API 请求必须剥离 Referrer: " + blk);
+  assert(blk.includes('redirect: "error"'), "第三方 API 请求必须禁止自动重定向: " + blk);
 });
+
+// 6. 端点 URL 严格校验与预设绑定
+assert.strictEqual(api.validateEndpoint("https://user:pass@api.deepseek.com/v1", "deepseek").ok, false, "应拒绝包含凭据段的 URL");
+assert.strictEqual(api.validateEndpoint("https://api.deepseek.com/v1?foo=bar", "deepseek").ok, false, "应拒绝包含查询参数的 URL");
+assert.strictEqual(api.validateEndpoint("https://api.deepseek.com/v1#frag", "deepseek").ok, false, "应拒绝包含锚点的 URL");
+assert.strictEqual(api.validateEndpoint("https://api.deepseek.com/evil", "deepseek").ok, false, "非本地预设应锁定官方路径");
+assert.strictEqual(api.validateEndpoint("https://api.openai.com/v1", "ollama").ok, false, "Ollama 预设不得指向外网域名");
+const dsCheck = api.validateEndpoint("https://api.deepseek.com/v1", "deepseek");
+const oaCheck = api.validateEndpoint("https://api.openai.com/v1", "openai");
+const olCheck = api.validateEndpoint("http://127.0.0.1:11434/v1", "ollama");
+assert.strictEqual(dsCheck.ok, true, "官方 DeepSeek 预设应放行");
+assert.strictEqual(oaCheck.ok, true, "官方 OpenAI 预设应放行");
+assert.strictEqual(olCheck.ok, true, "本地 Ollama 回环地址应放行");
+
+// 7. 密钥 Host 隔离与防跨端点/明文回环泄露
+assert.strictEqual(api.resolveAuthHeader("sk-test-1234", "api.deepseek.com", dsCheck), "Bearer sk-test-1234", "匹配 Host 的 HTTPS 请求应携带 Authorization");
+assert.strictEqual(api.resolveAuthHeader("sk-test-1234", "api.deepseek.com", oaCheck), "", "切换不同厂商 Host 时不得发送旧 Key");
+assert.strictEqual(api.resolveAuthHeader("sk-test-1234", "api.deepseek.com", olCheck), "", "本地 HTTP 回环不得发送云端 Key");
+api.saveSessionKey("sk-session-bound", "api.deepseek.com");
+assert.strictEqual(api.loadSessionKey("api.deepseek.com"), "sk-session-bound", "同 Host 应可读取 session Key");
+assert.strictEqual(api.loadSessionKey("api.openai.com"), "", "跨 Host 不得读取其他厂商 session Key");
+assert.strictEqual(api.loadSessionKey("127.0.0.1"), "", "本地回环不得读取云端 session Key");
+
+// 8. 笔记预览 iframe 沙箱隔离
+assert(src.includes('sandbox="allow-scripts allow-modals"'), "笔记预览回退 iframe 必须启用 sandbox 隔离");
+assert(!src.includes("allow-same-origin"), "笔记预览回退 iframe 不得启用 allow-same-origin");
 
 console.log("AI_WIDGET_SECURITY_TESTS_OK");
