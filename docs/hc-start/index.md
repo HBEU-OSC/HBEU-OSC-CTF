@@ -4,41 +4,6 @@ comments: true
 ---
 # 快速开始
 
-## HBEU-OSC 新人 4 步通关路线
-
-面向对网安感兴趣的同学：不用一口气装完所有安全工具，按下面 4 步走完你的「第一小时」，再按兴趣深入具体方向。
-
-```mermaid
-flowchart LR
-    S1["Step 1: 认识 CTF 与 Flag"] --> S2["Step 2: 拿下第一面 Flag"]
-    S2 --> S3["Step 3: 搭建最小环境"]
-    S3 --> S4["Step 4: 选方向 & 读社团 WP"]
-```
-
-### Step 1：10 分钟认识 CTF 与 Flag
-先花几分钟读完本页下方的 [常见问题 Q&A](#qa)，弄清什么是 CTF、Flag、WriteUp（WP）以及五大核心方向的区别，建立基本认知即可，不必背概念。
-
-### Step 2：亲手拿下你的第一面 Flag
-理论看再多不如亲手解出一道题。直接打开站内 [CTF 初体验（第一面 Flag）](../sidebar/first-flag.html)，无需装任何工具，跟着页面引导完成人生第一道 CTF 入门题。
-
-### Step 3：搭建最小可用环境（按需安装，切忌贪多）
-> **原则：今天只装「通用」两项，其余等 Step 4 选定方向后再按需安装。**
-
-| 适用范围 | 推荐工具 / 环境 | 站内配置文档 |
-| :--- | :--- | :--- |
-| **通用（今日必装）** | Chrome / Edge 浏览器（F12 开发者工具）+ Python 3 | — |
-| **Web 方向（按需）** | 抓包工具 Burp Suite、Docker 靶场环境 | [Burp Suite](../hc-web/burp.md) · [Docker 安装配置](../hc-web/docker_install.md) |
-| **Pwn 方向（按需）** | WSL2 Linux 环境 + pwntools / gdb | [WSL2 下的环境配置](../hc-pwn/wsl2_environment.md) |
-| **Crypto 方向（按需）** | Python 密码学依赖库（pycryptodome / gmpy2 等） | [密码学环境配置](../hc-crypto/env.md) |
-
-### Step 4：选定第一个方向 & 读懂社团 WP
-零基础建议优先从 **MISC** 或 **Web** 入手，熟悉比赛节奏后再探索其他方向：
-
-- **方向入门入口**：[MISC 杂项](../hc-misc/index.md) · [Web 网络攻防](../hc-web/index.md)（[Web 入门题单](../hc-web/web_start.md)） · [Crypto 密码学](../hc-crypto/index.md) · [Reverse 逆向工程](../hc-reverse/index.md) · [Pwn 二进制安全](../hc-pwn/index.md)
-- **实战复盘沉淀**：挑 1~2 篇社团成员写的 [比赛 WP](../sidebar/writeups.html) 跟着复现思路，遇到看不懂的知识点用 `Ctrl+K` 全站搜索查对应教程。
-
----
-
 ### 💖欢迎来到新手村x   
 
 !!! Tip "注意"   
