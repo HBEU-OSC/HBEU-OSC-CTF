@@ -10,7 +10,7 @@
   "use strict";
 
   /* Resolve links from this script so project pages under a repository path work. */
-  const REPO = "qiuxingya/HBEU-OSC-CTF";
+  const REPO = "HBEU-OSC/HBEU-OSC-CTF";
   const COMMITS_CACHE_KEY = "hc-commits";
   const COMMITS_CACHE_TTL = 10 * 60 * 1000;
   const SITE_ROOT = new URL("../", document.currentScript.src);

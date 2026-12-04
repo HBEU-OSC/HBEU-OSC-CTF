@@ -1,13 +1,12 @@
-{% set gc = config.extra.giscus or {} %}
-{% if page.meta and page.meta.comments and gc.enabled and gc.repo_id and gc.category_id %}
+{% if page.meta and page.meta.comments %}
   <h2 id="__comments">{{ lang.t("meta.comments") }}</h2>
 
   <!-- giscus：主题与外壳 hc-theme 同步（初始 + 切换时 postMessage） -->
   <script src="https://giscus.app/client.js"
-          data-repo="{{ gc.repo }}"
-          data-repo-id="{{ gc.repo_id }}"
-          data-category="{{ gc.category }}"
-          data-category-id="{{ gc.category_id }}"
+          data-repo="dff-ice/HBEU-OSC-CTF"
+          data-repo-id="R_kgDOVVhvaw"
+          data-category="comments"
+          data-category-id="DIC_kwDOVVhva84DJpB-"
           data-mapping="pathname"
           data-strict="0"
           data-reactions-enabled="1"
