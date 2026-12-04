@@ -253,11 +253,57 @@
   }
   */
 
-  function loadAiWidget() {
-    if (window.__hcAiWidget) return;
-    const s = document.createElement("script");
-    s.src = siteUrl("shell/ai-widget.js");
-    document.body.appendChild(s);
+  function mountAiLauncher() {
+    try {
+      if (window.__hcAiWidget || document.getElementById("hc-ai-launcher")) return;
+      var loading = false;
+      var btn = document.createElement("button");
+      btn.id = "hc-ai-launcher";
+      btn.type = "button";
+      btn.title = "CTF 助教（按需加载，Ctrl+/）";
+      btn.setAttribute("aria-label", "打开 CTF 助教");
+      btn.style.cssText =
+        "position:fixed;right:24px;bottom:24px;z-index:9990;width:44px;height:44px;padding:0;" +
+        "border-radius:50%;border:1px solid rgba(15,23,42,.14);background:#0f172a;color:#f8fafc;" +
+        "cursor:pointer;display:grid;place-items:center;box-shadow:0 8px 22px -6px rgba(15,23,42,.45);" +
+        "transition:transform .2s ease,opacity .2s ease;";
+      btn.innerHTML =
+        '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M12 3l1.8 5L19 10l-5.2 2L12 17l-1.8-5L5 10l5.2-2L12 3z"/>' +
+        '<path d="M19 15l.8 2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2z"/></svg>';
+
+      function triggerLoad() {
+        if (window.__hcAiWidget || loading) return;
+        loading = true;
+        window.__hcAiAutoOpen = true;
+        btn.style.opacity = ".72";
+        var s = document.createElement("script");
+        s.async = true;
+        s.src = siteUrl("shell/ai-widget.js");
+        s.onerror = function () {
+          loading = false;
+          window.__hcAiAutoOpen = false;
+          btn.style.opacity = "1";
+          btn.title = "CTF 助教加载失败，点击重试";
+        };
+        document.body.appendChild(s);
+      }
+
+      btn.addEventListener("click", triggerLoad);
+      document.addEventListener("keydown", function onAiKey(e) {
+        if (window.__hcAiWidget) {
+          document.removeEventListener("keydown", onAiKey);
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === "/") {
+          e.preventDefault();
+          triggerLoad();
+        }
+      });
+      document.body.appendChild(btn);
+    } catch (err) {
+      if (window.console && console.warn) console.warn("[Shell] AI 入口初始化跳过:", err);
+    }
   }
 
   window.Shell = {
@@ -276,7 +322,7 @@
       var st = document.getElementById("searchToggle");
       if (st && window.ShellSearch) st.onclick = function () { window.ShellSearch.open(); };
       injectIcons();
-      loadAiWidget();
+      mountAiLauncher();
       // loadFeedbackWidget(); // 暂时隐藏反馈小喇叭，保留恢复入口。
       document.body.classList.add("shell-mounted");
     },

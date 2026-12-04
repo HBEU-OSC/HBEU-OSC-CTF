@@ -31,7 +31,7 @@
     direct: "hc-ai-sessions-direct-v1",
     interactive: "hc-ai-sessions-interactive-v1"
   };
-  var MAX_SAVED_SESSIONS = 20;
+  var MAX_SAVED_SESSIONS = 8;
   var WIDE_KEY = "hc-ai-wide-v1";
   var SIZE_KEY = "hc-ai-panel-size-v1";
   var DOCK_KEY = "hc-ai-dock-v1";
@@ -82,8 +82,7 @@
     { id: "siliconflow", name: "硅基流动", baseUrl: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen2.5-7B-Instruct", needKey: true, keyUrl: "https://cloud.siliconflow.cn/account/ak", keyLabel: "获取硅基流动 API ↗" },
     { id: "zhipu", name: "智谱 GLM", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash", needKey: true, keyUrl: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys", keyLabel: "获取智谱 API ↗" },
     { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", needKey: true, keyUrl: "https://platform.openai.com/api-keys", keyLabel: "获取 OpenAI API ↗" },
-    { id: "ollama", name: "本地 Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", needKey: false, keyUrl: "https://ollama.com/download", keyLabel: "下载 Ollama ↗" },
-    { id: "custom", name: "自定义", baseUrl: "", model: "", needKey: true, keyUrl: "", keyLabel: "" }
+    { id: "ollama", name: "本地 Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", needKey: false, keyUrl: "https://ollama.com/download", keyLabel: "下载 Ollama ↗" }
   ];
 
   var QUICK_PROMPTS_BY_MODE = {
@@ -122,10 +121,10 @@
     baseUrl: "https://api.deepseek.com/v1",
     model: "deepseek-chat",
     mode: "direct",
-    storageMode: "session",
+    storageMode: "memory",
     tokenTier: "auto",
-    usePageCtx: true,
-    useSiteRag: true,
+    usePageCtx: false,
+    useSiteRag: false,
     useSkill: true
   };
 
@@ -946,6 +945,12 @@
     transition: background .12s, color .12s;
   }
   .hc-ai-quote-close:hover { background: var(--ai-line); color: var(--ai-fg); }
+  .hc-ai-upload-hint {
+    display: flex; align-items: center; gap: 6px; margin-bottom: 6px; padding: 0 2px;
+    font-family: var(--ai-sans); font-size: 11px; color: var(--ai-muted); line-height: 1.35;
+    cursor: pointer; user-select: none; transition: color .14s;
+  }
+  .hc-ai-upload-hint:hover { color: var(--ai-accent); }
   .hc-ai-composer {
     display: flex; align-items: flex-end; gap: 8px;
     border: 1px solid var(--ai-line); border-radius: 13px; background: var(--ai-wash);
@@ -1038,6 +1043,13 @@
 
   function loadCfg() {
     try { localStorage.removeItem(LEGACY_VAULT_KEY); } catch (e) {}
+    try { localStorage.removeItem(LOCAL_KEY); } catch (e) {}
+    try { localStorage.removeItem("hc-ai-key-v1"); } catch (e) {}
+    try { localStorage.removeItem(HIST_KEY); } catch (e) {}
+    try { localStorage.removeItem(HIST_KEYS.direct); } catch (e) {}
+    try { localStorage.removeItem(HIST_KEYS.interactive); } catch (e) {}
+    try { localStorage.removeItem(SESSIONS_KEYS.direct); } catch (e) {}
+    try { localStorage.removeItem(SESSIONS_KEYS.interactive); } catch (e) {}
     try {
       var raw = JSON.parse(localStorage.getItem(CFG_KEY) || "null");
       if (raw && typeof raw === "object") {
@@ -1046,11 +1058,15 @@
         var merged = Object.assign({}, DEFAULT_CFG, raw);
         if (merged.mode === "tutor" || merged.mode === "drill") merged.mode = "interactive";
         else if (merged.mode !== "interactive") merged.mode = "direct";
-        if (merged.storageMode !== "local") merged.storageMode = "session";
+        if (merged.storageMode !== "session") merged.storageMode = "memory";
+        if (merged.preset === "custom") {
+          merged.preset = "deepseek";
+          merged.baseUrl = DEFAULT_CFG.baseUrl;
+        }
         if (merged.tokenTier !== "auto" && merged.tokenTier !== "eco" && merged.tokenTier !== "balanced" && merged.tokenTier !== "full") {
           merged.tokenTier = "auto";
         }
-        if (hadPlainKey || raw.storageMode === "vault" || raw.mode === "tutor" || raw.mode === "drill") saveCfg(merged);
+        if (hadPlainKey || raw.storageMode === "vault" || raw.storageMode === "local" || raw.preset === "custom" || raw.mode === "tutor" || raw.mode === "drill") saveCfg(merged);
         return merged;
       }
     } catch (e) {}
@@ -1065,7 +1081,7 @@
     } catch (e) {}
   }
 
-  /* ---------- API Key 独立存储（仅本次会话 / 记住在本机，不混入配置 JSON） ---------- */
+  /* ---------- API Key 独立存储（仅存内存 / 仅本次标签页，绝不落盘 localStorage） ---------- */
   function loadSessionKey() {
     try { return sessionStorage.getItem(SESSION_KEY) || ""; } catch (e) { return ""; }
   }
@@ -1077,33 +1093,19 @@
     } catch (e) {}
   }
 
-  function loadLocalKey() {
-    try { return localStorage.getItem(LOCAL_KEY) || ""; } catch (e) { return ""; }
-  }
-
-  function saveLocalKey(key) {
-    try {
-      if (key) localStorage.setItem(LOCAL_KEY, key);
-      else localStorage.removeItem(LOCAL_KEY);
-    } catch (e) {}
+  function saveLocalKey() {
+    try { localStorage.removeItem(LOCAL_KEY); } catch (e) {}
+    try { localStorage.removeItem("hc-ai-key-v1"); } catch (e) {}
   }
 
   function loadHistory(mode) {
     var m = mode === "interactive" ? "interactive" : "direct";
     var key = HIST_KEYS[m];
     try {
-      var raw = localStorage.getItem(key);
+      var raw = sessionStorage.getItem(key);
       if (raw !== null) {
         var arr = JSON.parse(raw || "[]");
         if (Array.isArray(arr)) return arr.slice(-MAX_HISTORY);
-      } else if (m === "direct" && localStorage.getItem(HIST_KEYS.interactive) === null) {
-        var legacy = JSON.parse(localStorage.getItem(HIST_KEY) || "[]");
-        if (Array.isArray(legacy) && legacy.length) {
-          var migrated = legacy.slice(-MAX_HISTORY);
-          localStorage.setItem(HIST_KEYS.direct, JSON.stringify(migrated));
-          localStorage.removeItem(HIST_KEY);
-          return migrated;
-        }
       }
     } catch (e) {}
     return [];
@@ -1111,7 +1113,7 @@
 
   function saveHistory(mode, arr) {
     var m = mode === "interactive" ? "interactive" : "direct";
-    try { localStorage.setItem(HIST_KEYS[m], JSON.stringify(arr.slice(-MAX_HISTORY))); } catch (e) {}
+    try { sessionStorage.setItem(HIST_KEYS[m], JSON.stringify(arr.slice(-MAX_HISTORY))); } catch (e) {}
   }
 
   function genSessionId() {
@@ -1159,7 +1161,7 @@
       activeId = null;
     }
     var payload = { activeId: activeId, list: safeList };
-    try { localStorage.setItem(SESSIONS_KEYS[m], JSON.stringify(payload)); } catch (e) {}
+    try { sessionStorage.setItem(SESSIONS_KEYS[m], JSON.stringify(payload)); } catch (e) {}
     var activeItem = activeId ? safeList.find(function (it) { return it && it.id === activeId; }) : null;
     saveHistory(m, activeItem && Array.isArray(activeItem.messages) ? activeItem.messages : []);
     return payload;
@@ -1168,7 +1170,7 @@
   function loadSessionStore(mode) {
     var m = mode === "interactive" ? "interactive" : "direct";
     try {
-      var raw = localStorage.getItem(SESSIONS_KEYS[m]);
+      var raw = sessionStorage.getItem(SESSIONS_KEYS[m]);
       if (raw !== null) {
         var parsed = JSON.parse(raw || "null");
         if (parsed && Array.isArray(parsed.list)) {
@@ -1346,13 +1348,17 @@
     });
 
     text = esc(text);
+    text = text.replace(/!\[([^\]]*)\]\(([^)\s]+)\)/g, function (_, alt) {
+      var label = String(alt || "").trim();
+      return label ? "[已拦截外部图片: " + label + "]" : "[已拦截外部图片]";
+    });
     text = text.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, function (full, label, rawHref) {
       var resolved = resolveMarkdownHref(rawHref);
-      if (!resolved) return full;
+      if (!resolved) return label;
       if (resolved.internal) {
         return '<a class="hc-ai-intlink" href="' + esc(resolved.href) + '">' + label + "</a>";
       }
-      return '<a href="' + esc(resolved.href) + '" target="_blank" rel="noopener">' + label + "</a>";
+      return '<a href="' + esc(resolved.href) + '" target="_blank" rel="noopener noreferrer nofollow">' + label + "</a>";
     });
     text = text.replace(/\*\*\*([^*\n]+?)\*\*\*/g, "<strong><em>$1</em></strong>");
     text = text.replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>");
@@ -2596,7 +2602,7 @@
     };
     function curMode() { return cfg.mode === "interactive" ? "interactive" : "direct"; }
     function curSession() { return sessions[curMode()]; }
-    var runtimeApiKey = cfg.storageMode === "local" ? loadLocalKey() : loadSessionKey();
+    var runtimeApiKey = cfg.storageMode === "session" ? loadSessionKey() : "";
     var confirmedHosts = {};
     var settingsOpen = false;
     var histDrawerOpen = false;
@@ -2710,6 +2716,7 @@
             '<span class="hc-ai-quote-text" id="hcAiQuoteText"></span>' +
             '<button type="button" class="hc-ai-quote-close" id="hcAiQuoteClose" title="移除引用" aria-label="移除引用">×</button>' +
           '</div>' +
+          '<div class="hc-ai-upload-hint" id="hcAiUploadHint" title="点击前往设置调整发送范围"></div>' +
           '<div class="hc-ai-composer">' +
             '<textarea class="hc-ai-input" id="hcAiInput" rows="1" placeholder="输入 CTF 问题、粘贴报错或选中正文提问…"></textarea>' +
             '<button type="button" class="hc-ai-send" id="hcAiSend" title="发送" aria-label="发送">' + ICONS.send + '</button>' +
@@ -2725,7 +2732,7 @@
             '<div class="hc-ai-set-card">' +
               '<div class="hc-ai-set-sec">' +
                 '<span class="hc-ai-set-sec-title">模型连接</span>' +
-                '<button type="button" class="hc-ai-clear-link" id="hcAiClearKey" hidden>清除密钥</button>' +
+                '<button type="button" class="hc-ai-clear-link" id="hcAiClearKey" hidden>清除密钥与对话</button>' +
               '</div>' +
               '<div class="hc-ai-presets" id="hcAiPresets"></div>' +
               '<div class="hc-ai-field">' +
@@ -2739,8 +2746,8 @@
               '<div class="hc-ai-field"><label for="hcAiModel">模型名称</label><input id="hcAiModel" placeholder="deepseek-chat"></div>' +
               '<div class="hc-ai-field"><label>密钥存储方式</label>' +
                 '<div class="hc-ai-store-mode" id="hcAiStoreMode">' +
-                  '<button type="button" class="hc-ai-store-opt" data-store="session"><span class="st-t">仅本次会话</span><span class="st-d">关闭即销毁</span></button>' +
-                  '<button type="button" class="hc-ai-store-opt" data-store="local"><span class="st-t">记住在本机</span><span class="st-d">免重复输入</span></button>' +
+                  '<button type="button" class="hc-ai-store-opt" data-store="memory"><span class="st-t">仅存内存</span><span class="st-d">刷新即毁（最安全）</span></button>' +
+                  '<button type="button" class="hc-ai-store-opt" data-store="session"><span class="st-t">仅本次会话</span><span class="st-d">跨页保留 · 关页销毁</span></button>' +
                 '</div>' +
               '</div>' +
             '</div>' +
@@ -2771,7 +2778,7 @@
                 '</div>' +
               '</div>' +
             '</div>' +
-            '<div class="hc-ai-privacy">密钥仅存于本机浏览器，保存后不可回显；非官方域名请求前会二次确认。</div>' +
+            '<div class="hc-ai-privacy">仅支持预设官方接口及本机 Ollama；会话与密钥绝不写入持久化 localStorage。</div>' +
           '</div>' +
           '<div class="hc-ai-set-foot">' +
             '<div class="hc-ai-status" id="hcAiStatus"></div>' +
@@ -2854,6 +2861,7 @@
     var quoteBadgeEl = panel.querySelector("#hcAiQuoteBadge");
     var quoteTextEl = panel.querySelector("#hcAiQuoteText");
     var quoteCloseEl = panel.querySelector("#hcAiQuoteClose");
+    var uploadHintEl = panel.querySelector("#hcAiUploadHint");
     var inputEl = panel.querySelector("#hcAiInput");
     var sendEl = panel.querySelector("#hcAiSend");
 
@@ -2890,6 +2898,7 @@
       sessions[targetMode].quote = nextQuote;
       if (targetMode === curMode()) {
         renderQuoteBar(nextQuote);
+        syncUploadHint();
       }
     }
     quoteCloseEl.onclick = function () {
@@ -3057,13 +3066,29 @@
       modePillEl.style.transform = "translateX(" + activeBtn.offsetLeft + "px)";
     }
 
+    function syncUploadHint() {
+      if (!uploadHintEl) return;
+      var sess = curSession();
+      var items = ["提问"];
+      if (sess.quote && sess.quote.text) items.push("划词引用");
+      var histCount = (sess.history || []).length;
+      if (histCount > 0) items.push("本会话历史(" + Math.ceil(histCount / 2) + "轮)");
+      if (cfg.usePageCtx) items.push("当前页内容");
+      if (cfg.useSiteRag) items.push("站内检索");
+      if (cfg.useSkill !== false) items.push("技能树");
+      uploadHintEl.textContent = "发送范围：" + items.join(" + ") + "（点此调整）";
+    }
+
     function syncHeaderState() {
       var ready = !isPresetNeedKey(cfg) || !!runtimeApiKey;
+      var hasAnyHist = sessions.direct.history.length > 0 || sessions.interactive.history.length > 0 ||
+        (sessionStores.direct.list && sessionStores.direct.list.length > 0) ||
+        (sessionStores.interactive.list && sessionStores.interactive.list.length > 0);
       dotEl.classList.toggle("nokey", !ready);
       fabDotEl.classList.toggle("nokey", !ready);
       if (connBadgeEl) connBadgeEl.classList.toggle("nokey", !ready);
       if (connTextEl) connTextEl.textContent = ready ? (isPresetNeedKey(cfg) ? "已就绪" : "免密钥就绪") : "未配置密钥";
-      if (clearKeyEl) clearKeyEl.hidden = !runtimeApiKey;
+      if (clearKeyEl) clearKeyEl.hidden = !runtimeApiKey && !hasAnyHist;
       pageCtxEl.checked = !!cfg.usePageCtx;
       siteRagEl.checked = !!cfg.useSiteRag;
       skillEl.checked = cfg.useSkill !== false;
@@ -3071,6 +3096,7 @@
         b.classList.toggle("on", b.dataset.mode === cfg.mode);
       });
       syncModePill();
+      syncUploadHint();
       inputEl.placeholder = cfg.mode === "interactive"
         ? "提问、回复思路或提交你构造的 Payload…"
         : "输入 CTF 问题、粘贴报错或选中正文提问…";
@@ -3092,6 +3118,12 @@
       presetsEl.innerHTML = PRESETS.map(function (p) {
         return '<button type="button" class="hc-ai-preset' + (cfg.preset === p.id ? " on" : "") + '" data-preset="' + p.id + '">' + esc(p.name) + "</button>";
       }).join("");
+      var activePreset = PRESETS.find(function (item) { return item.id === cfg.preset; });
+      if (baseEl) {
+        var isOllama = activePreset && activePreset.id === "ollama";
+        baseEl.readOnly = !isOllama;
+        if (activePreset && !isOllama && activePreset.baseUrl) baseEl.value = activePreset.baseUrl;
+      }
       updateGetKeyLink();
       presetsEl.querySelectorAll(".hc-ai-preset").forEach(function (b) {
         b.onclick = function () {
@@ -3119,18 +3151,14 @@
       if (parsed.protocol !== "https:" && !(parsed.protocol === "http:" && isLoopback)) {
         return { ok: false, msg: "为防止密钥明文传输，仅允许 HTTPS（本机回环除外）" };
       }
-      if (!OFFICIAL_HOSTS[host] && !confirmedHosts[host]) {
-        var allow = window.confirm(
-          "安全提醒：即将向非内置官方域名「" + host + "」发送请求并携带 API Key。\n请确认该接口为你本人信任的服务地址，是否继续？"
-        );
-        if (!allow) return { ok: false, msg: "已取消向未确认域名发送请求" };
-        confirmedHosts[host] = true;
+      if (!OFFICIAL_HOSTS[host]) {
+        return { ok: false, msg: "为防止密钥外传，已禁止向非官方白名单域名「" + host + "」发送请求" };
       }
       return { ok: true, url: normalizeBaseUrl(rawUrl) };
     }
 
     function syncStoreModeUI() {
-      var mode = cfg.storageMode === "local" ? "local" : "session";
+      var mode = cfg.storageMode === "session" ? "session" : "memory";
       storeModeEl.querySelectorAll(".hc-ai-store-opt").forEach(function (b) {
         b.classList.toggle("on", b.dataset.store === mode);
       });
@@ -3138,7 +3166,7 @@
 
     storeModeEl.querySelectorAll(".hc-ai-store-opt").forEach(function (b) {
       b.onclick = function () {
-        cfg.storageMode = b.dataset.store === "local" ? "local" : "session";
+        cfg.storageMode = b.dataset.store === "session" ? "session" : "memory";
         syncStoreModeUI();
         statusEl.textContent = "";
         statusEl.className = "hc-ai-status";
@@ -3708,6 +3736,8 @@
         var resp = await fetch(endpointCheck.url + "/chat/completions", {
           method: "POST",
           headers: headers,
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
           signal: ctrl.signal,
           body: JSON.stringify(reqBody)
         });
@@ -4282,6 +4312,8 @@
             var resp = await fetch(endpointCheck.url + "/chat/completions", {
               method: "POST",
               headers: headers,
+              credentials: "omit",
+              referrerPolicy: "no-referrer",
               body: JSON.stringify({
                 model: cfg.model.trim(),
                 messages: reqMsgs,
@@ -4365,19 +4397,37 @@
       };
     });
 
-    pageCtxEl.onchange = function () { cfg.usePageCtx = pageCtxEl.checked; saveCfg(cfg); };
-    siteRagEl.onchange = function () { cfg.useSiteRag = siteRagEl.checked; saveCfg(cfg); };
-    skillEl.onchange = function () { cfg.useSkill = skillEl.checked; saveCfg(cfg); };
+    if (uploadHintEl) uploadHintEl.onclick = function () { openSettings(true); };
+
+    pageCtxEl.onchange = function () { cfg.usePageCtx = pageCtxEl.checked; saveCfg(cfg); syncUploadHint(); };
+    siteRagEl.onchange = function () { cfg.useSiteRag = siteRagEl.checked; saveCfg(cfg); syncUploadHint(); };
+    skillEl.onchange = function () { cfg.useSkill = skillEl.checked; saveCfg(cfg); syncUploadHint(); };
 
     clearKeyEl.onclick = function () {
       runtimeApiKey = "";
       saveSessionKey("");
       saveLocalKey("");
+      ["direct", "interactive"].forEach(function (m) {
+        finalizeActiveStream(m);
+        sessions[m].sessionId = null;
+        sessions[m].history = [];
+        sessions[m].draft = "";
+        sessions[m].quote = null;
+        sessions[m].scrollTop = null;
+        sessions[m].pendingMsg = null;
+        sessions[m].lastFailed = null;
+        sessionStores[m] = saveSessionStore(m, { activeId: null, list: [] });
+        try { sessionStorage.removeItem(SESSIONS_KEYS[m]); } catch (e) {}
+        try { sessionStorage.removeItem(HIST_KEYS[m]); } catch (e) {}
+      });
+      try { sessionStorage.removeItem(RESP_CACHE_KEY); } catch (e) {}
+      inputEl.value = "";
+      renderQuoteBar(null);
       syncKeyInputPlaceholder();
       syncHeaderState();
       syncStoreModeUI();
       renderHistory();
-      statusEl.textContent = "已彻底清除内存、会话与本机密钥";
+      statusEl.textContent = "已彻底清除密钥、会话历史与本地缓存";
       statusEl.className = "hc-ai-status ok";
     };
 
@@ -4393,15 +4443,14 @@
       cfg.baseUrl = endpointCheck.url;
       cfg.model = modelEl.value.trim();
       runtimeApiKey = effectiveKey;
+      saveLocalKey("");
 
-      if (cfg.storageMode === "local") {
-        saveLocalKey(effectiveKey);
-        saveSessionKey("");
-        statusEl.textContent = "已保存并记住在本机（密钥已隐藏，不可回显）";
-      } else {
+      if (cfg.storageMode === "session") {
         saveSessionKey(effectiveKey);
-        saveLocalKey("");
-        statusEl.textContent = "已保存到当前会话（密钥已隐藏，关闭标签页销毁）";
+        statusEl.textContent = "已保存到当前标签页会话（密钥已隐藏，关页销毁）";
+      } else {
+        saveSessionKey("");
+        statusEl.textContent = "已仅存内存（刷新页面或关闭标签页即销毁）";
       }
       saveCfg(cfg);
       syncKeyInputPlaceholder();
@@ -4433,6 +4482,8 @@
         var r = await fetch(endpointCheck.url + "/chat/completions", {
           method: "POST",
           headers: headers,
+          credentials: "omit",
+          referrerPolicy: "no-referrer",
           body: JSON.stringify({ model: model, messages: [{ role: "user", content: "hi" }], max_tokens: 8 })
         });
         if (!r.ok) throw new Error("HTTP " + r.status);
@@ -4862,11 +4913,28 @@
     syncModePlaceholder();
     renderQuoteBar(curSession().quote);
     renderHistory();
+
+    var staleLauncher = document.getElementById("hc-ai-launcher");
+    if (staleLauncher && staleLauncher.parentNode) staleLauncher.parentNode.removeChild(staleLauncher);
+    if (window.__hcAiAutoOpen) {
+      window.__hcAiAutoOpen = false;
+      openPanel(true);
+    }
+  }
+
+  function safeMount() {
+    try {
+      mount();
+    } catch (err) {
+      if (window.console && console.warn) {
+        console.warn("[CTF 助教] 初始化异常，已安全降级：", err);
+      }
+    }
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", mount);
+    document.addEventListener("DOMContentLoaded", safeMount);
   } else {
-    mount();
+    safeMount();
   }
 })();
