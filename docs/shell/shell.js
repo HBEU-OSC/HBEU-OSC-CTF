@@ -10,8 +10,14 @@
   "use strict";
 
   /* Resolve links from this script so project pages under a repository path work. */
+  const REPO = "HBEU-OSC/HBEU-OSC-CTF";
+  const COMMITS_CACHE_KEY = "hc-commits";
+  const COMMITS_CACHE_TTL = 10 * 60 * 1000;
   const SITE_ROOT = new URL("../", document.currentScript.src);
   const siteUrl = (path) => new URL(String(path || "").replace(/^\/+/, ""), SITE_ROOT).href;
+  const escapeHtml = (value) => String(value || "").replace(/[&<>"']/g, (ch) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[ch]
+  ));
 
   /* 全站导航定义（单一事实来源；增删入口只改这里） */
   const NAV = [
@@ -181,12 +187,36 @@
         document.getElementById("fpAnnounce").innerHTML = '<div class="fp-item">公告加载失败</div>';
       }
       try {
-        const commits = await (await fetch("https://api.github.com/repos/dff-ice/HBEU-OSC-CTF/commits?per_page=5")).json();
-        if (!Array.isArray(commits)) throw new Error("rate limited");
+        let commits = null;
+        try {
+          const cached = JSON.parse(sessionStorage.getItem(COMMITS_CACHE_KEY) || "null");
+          if (cached && Array.isArray(cached.items) && (Date.now() - cached.ts) < COMMITS_CACHE_TTL) {
+            commits = cached.items;
+          }
+        } catch (e) {}
+        if (!commits) {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          const timer = ctrl ? setTimeout(() => ctrl.abort(), 4000) : null;
+          try {
+            const resp = await fetch(
+              "https://api.github.com/repos/" + REPO + "/commits?per_page=5",
+              ctrl ? { signal: ctrl.signal } : undefined
+            );
+            commits = await resp.json();
+          } finally {
+            if (timer) clearTimeout(timer);
+          }
+          if (!Array.isArray(commits)) throw new Error("rate limited");
+          try {
+            sessionStorage.setItem(COMMITS_CACHE_KEY, JSON.stringify({ ts: Date.now(), items: commits }));
+          } catch (e) {}
+        }
         document.getElementById("fpCommits").innerHTML = commits.map(c => {
-          const msg = c.commit.message.split("\n")[0];
-          const d = new Date(c.commit.committer.date);
-          const date = String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+          const msg = escapeHtml((c.commit && c.commit.message ? c.commit.message : "").split("\n")[0]);
+          const d = new Date(c.commit && c.commit.committer ? c.commit.committer.date : "");
+          const date = isNaN(d.getTime())
+            ? ""
+            : String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
           return '<div class="fp-item"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + msg + '</span><span class="date">' + date + "</span></div>";
         }).join("");
         total += commits.length;
@@ -223,6 +253,101 @@
   }
   */
 
+  function mountAiLauncher() {
+    try {
+      if (window.__hcAiWidget || document.getElementById("hc-ai-launcher")) return;
+      var loading = false;
+      var btn = document.createElement("button");
+      btn.id = "hc-ai-launcher";
+      btn.type = "button";
+      btn.title = "CTF 助教（按需加载，Ctrl+/）";
+      btn.setAttribute("aria-label", "打开 CTF 助教");
+      btn.style.cssText =
+        "position:fixed;right:24px;bottom:24px;z-index:9990;width:44px;height:44px;padding:0;" +
+        "border-radius:50%;border:1px solid rgba(15,23,42,.14);background:#0f172a;color:#f8fafc;" +
+        "cursor:pointer;display:grid;place-items:center;box-shadow:0 8px 22px -6px rgba(15,23,42,.45);" +
+        "transition:transform .2s ease,opacity .2s ease;";
+      btn.innerHTML =
+        '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
+        '<path d="M12 3l1.8 5L19 10l-5.2 2L12 17l-1.8-5L5 10l5.2-2L12 3z"/>' +
+        '<path d="M19 15l.8 2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2z"/></svg>';
+
+      function triggerLoad(autoOpen) {
+        var shouldOpen = autoOpen !== false;
+        if (window.__hcAiWidget || loading) {
+          if (shouldOpen) window.__hcAiAutoOpen = true;
+          return;
+        }
+        loading = true;
+        window.__hcAiAutoOpen = shouldOpen;
+        if (!shouldOpen) window.__hcAiShowSelOnLoad = true;
+        btn.style.opacity = ".72";
+        var s = document.createElement("script");
+        s.async = true;
+        s.src = siteUrl("shell/ai-widget.js");
+        s.onerror = function () {
+          loading = false;
+          window.__hcAiAutoOpen = false;
+          window.__hcAiShowSelOnLoad = false;
+          btn.style.opacity = "1";
+          btn.title = "CTF 助教加载失败，点击重试";
+        };
+        document.body.appendChild(s);
+      }
+
+      btn.addEventListener("click", function () { triggerLoad(true); });
+      document.addEventListener("keydown", function onAiKey(e) {
+        if (window.__hcAiWidget) {
+          document.removeEventListener("keydown", onAiKey);
+          return;
+        }
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === "/") {
+          e.preventDefault();
+          triggerLoad(true);
+        }
+      });
+      document.addEventListener("mouseup", function onSelWake(e) {
+        if (window.__hcAiWidget) {
+          document.removeEventListener("mouseup", onSelWake);
+          return;
+        }
+        if (e.target && e.target.closest && e.target.closest("input, textarea, [contenteditable='true'], #hc-ai-launcher")) return;
+        setTimeout(function () {
+          if (window.__hcAiWidget) {
+            document.removeEventListener("mouseup", onSelWake);
+            return;
+          }
+          var sel = window.getSelection ? window.getSelection() : null;
+          if (!sel || sel.isCollapsed || String(sel.toString() || "").trim().length < 2) return;
+          var scope = document.querySelector(".hc-article, main");
+          if (scope && sel.anchorNode && !scope.contains(sel.anchorNode)) return;
+          document.removeEventListener("mouseup", onSelWake);
+          triggerLoad(false);
+        }, 15);
+      });
+      document.body.appendChild(btn);
+      try {
+        var sp = new URLSearchParams(window.location.search || "");
+        var orCode = sp.get("code");
+        if (orCode) {
+          if (window.opener && window.opener !== window) {
+            window.opener.postMessage({ type: "hc-ai-or-code", code: orCode }, window.location.origin);
+            sp.delete("code");
+            var cleanQs = sp.toString();
+            window.history.replaceState({}, "", window.location.pathname + (cleanQs ? "?" + cleanQs : "") + (window.location.hash || ""));
+            window.close();
+            return;
+          }
+          if (sessionStorage.getItem("hc-ai-or-pkce-v1")) {
+            triggerLoad(true);
+          }
+        }
+      } catch (e) {}
+    } catch (err) {
+      if (window.console && console.warn) console.warn("[Shell] AI 入口初始化跳过:", err);
+    }
+  }
+
   window.Shell = {
     /* 完整外壳：侧边栏 + 项目动态（首页 / 独立页用） */
     mount(opts) {
@@ -239,6 +364,7 @@
       var st = document.getElementById("searchToggle");
       if (st && window.ShellSearch) st.onclick = function () { window.ShellSearch.open(); };
       injectIcons();
+      mountAiLauncher();
       // loadFeedbackWidget(); // 暂时隐藏反馈小喇叭，保留恢复入口。
       document.body.classList.add("shell-mounted");
     },

@@ -30,6 +30,7 @@
 {% endmacro %}
 {#- 顶层条目：图标 + 缩写（标题 → [图标, 缩写]） -#}
 {% set tn_meta = {
+  "快速开始": ["i-flag", "快速开始"],
   "AI时代：在正式开始之前": ["i-zap", "AI 时代"],
   "前言": ["i-book", "前言"],
   "环境设置": ["i-wrench", "环境"],
@@ -134,10 +135,10 @@
       {% endif %}
     </div>
     <footer class="hc-footer">
-      <span>© 2026 探姬 · Hello CTF — 向每一位开源贡献者致敬</span>
+      <span>© 2026 HBEU-OSC · 基于 Hello CTF（探姬）二次创作 — 向每一位开源贡献者致敬</span>
       <span class="links">
-        <a href="https://github.com/dff-ice/HBEU-OSC-CTF/" target="_blank" rel="noopener">GitHub</a>
-        <a href="https://github.com/dff-ice/HBEU-OSC-CTF/pulls" target="_blank" rel="noopener">参与共建</a>
+        <a href="{{ config.repo_url }}" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/HBEU-OSC/HBEU-OSC-CTF/pulls" target="_blank" rel="noopener">参与共建</a>
         {# 暂时隐藏反馈与群聊入口，保留恢复时使用：
         <a href="{{ 'sidebar/feedback.html' | url }}">反馈与群聊</a>
         #}

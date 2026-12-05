@@ -101,6 +101,7 @@ plugins:
 # 构建时扫描带有 type: writeup 的 WP 页面并生成展示列表。
 hooks:
   - hooks/generate_writeups.py
+  - hooks/generate_skill_index.py
 
 # 扩展
 markdown_extensions:

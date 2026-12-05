@@ -27,5 +27,8 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Run repository checks
+        run: python scripts/check_repo.py
+
       - name: Deploy MkDocs
         run: mkdocs gh-deploy --force

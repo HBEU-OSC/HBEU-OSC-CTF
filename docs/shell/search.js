@@ -31,6 +31,14 @@
   .hs-input::placeholder{color:var(--ink-3,#94a3b8)}
   .hs-kbd{font-family:var(--mono,monospace);font-size:10.5px;color:var(--ink-3,#94a3b8);
     border:1px solid var(--line,#e6eaf1);border-radius:6px;padding:2px 7px}
+  .hs-tabs{display:flex;align-items:center;gap:6px;padding:8px 18px;
+    border-bottom:1px solid var(--line,#e6eaf1);background:var(--wash,#f8fafc)}
+  .hs-tab{border:1px solid var(--line,#e6eaf1);background:var(--paper,#fff);color:var(--ink-2,#475569);
+    font:600 12px/1.2 var(--sans,sans-serif);padding:4px 10px;border-radius:999px;cursor:pointer;
+    transition:border-color .14s,color .14s,background .14s}
+  .hs-tab:hover{border-color:var(--accent,#2563eb);color:var(--accent,#2563eb)}
+  .hs-tab.on{border-color:var(--accent,#2563eb);background:var(--accent-soft,rgba(37,99,235,.1));
+    color:var(--accent,#2563eb)}
   .hs-list{max-height:52vh;overflow-y:auto;scrollbar-width:thin}
   .hs-item{display:block;padding:11px 18px;border-bottom:1px dashed var(--line,#e6eaf1);cursor:pointer;text-decoration:none}
   .hs-item:last-child{border-bottom:none}
@@ -44,10 +52,26 @@
     font-family:var(--mono,monospace);font-size:10.5px;color:var(--ink-3,#94a3b8)}
   `;
 
+  var SECTION_NAMES = {
+    "hc-start": "快速开始",
+    "hc-preface": "前言",
+    "hc-misc": "MISC",
+    "hc-web": "Web",
+    "hc-crypto": "Crypto",
+    "hc-reverse": "Reverse",
+    "hc-pwn": "Pwn",
+    "hc-awd": "AWD",
+    "hc-ai": "AI",
+    "hc-blockchain": "区块链",
+    "hc-appendix": "附录",
+    "hc-writeup": "比赛 WP",
+    "hc-skill": "技能树"
+  };
+
   var index = null;      /* [{location, title, text}]，text 已去 HTML */
   var loading = null;
   var modal = null, input = null, list = null;
-  var sel = 0, results = [];
+  var sel = 0, results = [], filter = "all";
 
   function esc(s) {
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -70,12 +94,27 @@
     return loading;
   }
 
+  function isWriteup(loc) {
+    return String(loc || "").replace(/^\/+/, "").indexOf("hc-writeup/") === 0;
+  }
+
+  function formatLocation(loc) {
+    var clean = String(loc || "").split("#")[0].replace(/^\/+/, "");
+    var seg = clean.split("/")[0];
+    var label = SECTION_NAMES[seg];
+    if (!label) return "/" + clean;
+    return label + " · /" + clean;
+  }
+
   function search(q) {
     var terms = q.toLowerCase().split(/\s+/).filter(Boolean);
     if (!terms.length) return [];
     var res = [];
     for (var i = 0; i < index.length; i++) {
       var doc = index[i];
+      var wp = isWriteup(doc.location);
+      if (filter === "writeup" && !wp) continue;
+      if (filter === "docs" && wp) continue;
       var t = doc.title.toLowerCase(), x = doc.text.toLowerCase();
       var score = 0, first = -1, ok = true;
       for (var j = 0; j < terms.length; j++) {
@@ -93,7 +132,7 @@
       res.push({ doc: doc, score: score, first: first < 0 ? 0 : first });
     }
     res.sort(function (a, b) { return b.score - a.score; });
-    return res.slice(0, 12);
+    return res.slice(0, 25);
   }
 
   function highlight(text, terms) {
@@ -130,7 +169,7 @@
     list.innerHTML = results.map(function (r, i) {
       return '<a class="hs-item' + (i === sel ? " sel" : "") + '" data-i="' + i + '" href="' + siteUrl(r.doc.location) + '">' +
         '<div class="t">' + highlight(r.doc.title, terms) + "</div>" +
-        '<div class="loc">/' + esc(r.doc.location.split("#")[0]) + "</div>" +
+        '<div class="loc">' + esc(formatLocation(r.doc.location)) + "</div>" +
         '<div class="s">' + snippet(r.doc, terms, r.first) + "</div>" +
       "</a>";
     }).join("");
@@ -161,6 +200,11 @@
         '<div class="hs-inputrow"><span class="p">/</span>' +
           '<input class="hs-input" placeholder="搜索知识点，如 SQL注入 / ROP / 隐写 …" autocomplete="off" spellcheck="false">' +
           '<span class="hs-kbd">ESC</span></div>' +
+        '<div class="hs-tabs" role="tablist" aria-label="搜索范围">' +
+          '<button type="button" class="hs-tab' + (filter === "all" ? " on" : "") + '" data-filter="all">全部</button>' +
+          '<button type="button" class="hs-tab' + (filter === "docs" ? " on" : "") + '" data-filter="docs">入门教程</button>' +
+          '<button type="button" class="hs-tab' + (filter === "writeup" ? " on" : "") + '" data-filter="writeup">比赛 WP</button>' +
+        '</div>' +
         '<div class="hs-list"><div class="hs-empty">索引加载中…</div></div>' +
         '<div class="hs-foot"><span>↑↓ 选择</span><span>↵ 打开</span><span>ESC 关闭</span><span style="margin-left:auto">Ctrl+K 全局唤起</span></div>' +
       "</div>";
@@ -174,6 +218,17 @@
       else render(input.value);
     }).catch(function () {
       list.innerHTML = '<div class="hs-empty">搜索索引加载失败</div>';
+    });
+
+    modal.querySelectorAll(".hs-tab").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        filter = btn.dataset.filter || "all";
+        modal.querySelectorAll(".hs-tab").forEach(function (b) {
+          b.classList.toggle("on", b === btn);
+        });
+        if (index) render(input.value);
+        input.focus();
+      });
     });
 
     input.addEventListener("input", function () {
