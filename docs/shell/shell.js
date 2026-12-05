@@ -301,6 +301,11 @@
         }
       });
       document.body.appendChild(btn);
+      try {
+        if (sessionStorage.getItem("hc-ai-or-pkce-v1") && /[?&]code=/.test(window.location.search || "")) {
+          triggerLoad();
+        }
+      } catch (e) {}
     } catch (err) {
       if (window.console && console.warn) console.warn("[Shell] AI 入口初始化跳过:", err);
     }

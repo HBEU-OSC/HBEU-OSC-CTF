@@ -11,7 +11,7 @@ const mountIdx = src.indexOf("  /* ---------- UI 挂载 ---------- */");
 assert(iifeStart >= 0 && mountIdx > iifeStart, "找不到纯函数截取区间");
 
 let head = src.slice(iifeStart, mountIdx);
-head += "\nwindow.__sec = { DEFAULT_CFG, PRESETS, OFFICIAL_HOSTS, MAX_SAVED_SESSIONS, loadCfg, loadSessionStore, saveSessionStore, upsertSessionInStore, renderInlineMarkdown, renderMarkdown, resolveMarkdownHref, extractHost, validateEndpoint, resolveAuthHeader, loadSessionKey, saveSessionKey };\n})();";
+head += "\nwindow.__sec = { DEFAULT_CFG, PRESETS, OFFICIAL_HOSTS, MAX_SAVED_SESSIONS, loadCfg, loadSessionStore, saveSessionStore, upsertSessionInStore, renderInlineMarkdown, renderMarkdown, resolveMarkdownHref, extractHost, validateEndpoint, resolveAuthHeader, loadSessionKey, saveSessionKey, toBase64Url, buildOpenRouterAuthUrl };\n})();";
 
 const localMap = {
   "hc-ai-local-key-v1": "sk-legacy-leak-test",
@@ -32,7 +32,7 @@ const sandbox = {
   document: { querySelector: () => null, currentScript: null },
   localStorage: makeStore(localMap),
   sessionStorage: makeStore(sessionMap),
-  URL, Date, Math, JSON, Array, String, Boolean, RegExp, encodeURIComponent, decodeURIComponent
+  URL, Date, Math, JSON, Array, String, Boolean, RegExp, encodeURIComponent, decodeURIComponent, btoa
 };
 vm.runInNewContext(head, sandbox);
 const api = sandbox.window.__sec;
@@ -104,5 +104,29 @@ assert.strictEqual(api.loadSessionKey("127.0.0.1"), "", "本地回环不得读�
 // 8. 笔记预览 iframe 沙箱隔离
 assert(src.includes('sandbox="allow-scripts allow-modals"'), "笔记预览回退 iframe 必须启用 sandbox 隔离");
 assert(!src.includes("allow-same-origin"), "笔记预览回退 iframe 不得启用 allow-same-origin");
+
+// 9. OpenRouter 官方预设与 PKCE 安全校验
+assert.strictEqual(api.OFFICIAL_HOSTS["openrouter.ai"], true, "白名单应包含 openrouter.ai");
+const orPreset = api.PRESETS.find((p) => p.id === "openrouter");
+assert(orPreset && orPreset.model === "openrouter/free", "应包含 OpenRouter 免费预设");
+const orCheck = api.validateEndpoint("https://openrouter.ai/api/v1", "openrouter");
+assert.strictEqual(orCheck.ok, true, "官方 OpenRouter 预设应放行");
+assert.strictEqual(api.validateEndpoint("https://openrouter.ai/v2", "openrouter").ok, false, "OpenRouter 非官方路径应拦截");
+assert.strictEqual(api.resolveAuthHeader("sk-or-v1-test", "openrouter.ai", orCheck), "Bearer sk-or-v1-test", "OpenRouter 匹配 Host 应携带 Key");
+assert.strictEqual(api.resolveAuthHeader("sk-or-v1-test", "openrouter.ai", dsCheck), "", "OpenRouter Key 不得发送给 DeepSeek");
+
+const b64u = api.toBase64Url(new Uint8Array([251, 255, 191]));
+assert(!/[+/=]/.test(b64u), "PKCE base64url 不得包含 + / =");
+const orAuthUrl = api.buildOpenRouterAuthUrl("https://example.com/hc-web/?code=stale&a=1#sec", "chal_123");
+assert(orAuthUrl.startsWith("https://openrouter.ai/auth?"), "OpenRouter 授权页必须指向官方域名");
+assert(!decodeURIComponent(orAuthUrl).includes("code=stale"), "callback_url 应剥离旧 code 参数");
+assert(orAuthUrl.includes("code_challenge=chal_123") && orAuthUrl.includes("code_challenge_method=S256"), "授权页必须使用 S256 PKCE");
+
+const oauthFetchIdx = src.indexOf('fetch("https://openrouter.ai/api/v1/auth/keys"');
+assert(oauthFetchIdx > 0, "应存在 OpenRouter OAuth 换取 Key 请求");
+const oauthFetchBlk = src.slice(oauthFetchIdx, oauthFetchIdx + 320);
+assert(oauthFetchBlk.includes('credentials: "omit"'), "OAuth 换 Key 请求必须禁用凭证");
+assert(oauthFetchBlk.includes('referrerPolicy: "no-referrer"'), "OAuth 换 Key 请求必须剥离 Referrer");
+assert(oauthFetchBlk.includes('redirect: "error"'), "OAuth 换 Key 请求必须禁用重定向");
 
 console.log("AI_WIDGET_SECURITY_TESTS_OK");

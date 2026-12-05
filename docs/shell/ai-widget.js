@@ -42,6 +42,7 @@
   var LOCAL_KEY = "hc-ai-local-key-v1";
   var LEGACY_VAULT_KEY = "hc-ai-vault-v1";
   var RESP_CACHE_KEY = "hc-ai-resp-cache-v1";
+  var OR_PKCE_KEY = "hc-ai-or-pkce-v1";
   var MAX_HISTORY = 20;
   var MAX_PAGE_CHARS = 3500;
   var CODE_FOLD_LINES = 18;
@@ -71,6 +72,7 @@
     "api.siliconflow.cn": true,
     "open.bigmodel.cn": true,
     "api.openai.com": true,
+    "openrouter.ai": true,
     "localhost": true,
     "127.0.0.1": true,
     "[::1]": true
@@ -82,6 +84,7 @@
     { id: "siliconflow", name: "硅基流动", baseUrl: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen2.5-7B-Instruct", needKey: true, keyUrl: "https://cloud.siliconflow.cn/account/ak", keyLabel: "获取硅基流动 API ↗" },
     { id: "zhipu", name: "智谱 GLM", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash", needKey: true, keyUrl: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys", keyLabel: "获取智谱 API ↗" },
     { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", needKey: true, keyUrl: "https://platform.openai.com/api-keys", keyLabel: "获取 OpenAI API ↗" },
+    { id: "openrouter", name: "OpenRouter 免费", baseUrl: "https://openrouter.ai/api/v1", model: "openrouter/free", needKey: true, keyUrl: "https://openrouter.ai/keys", keyLabel: "手动获取 Key ↗", oauth: "openrouter" },
     { id: "ollama", name: "本地 Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", needKey: false, keyUrl: "https://ollama.com/download", keyLabel: "下载 Ollama ↗" }
   ];
 
@@ -584,6 +587,16 @@
   }
   .hc-ai-getkey[hidden] { display: none !important; }
   .hc-ai-getkey:hover { background: var(--ai-accent); color: #fff; }
+  .hc-ai-oauth-btn {
+    margin-top: 6px; width: 100%; height: 32px; border-radius: 9px;
+    border: 1px solid var(--ai-accent); background: var(--ai-accent-soft); color: var(--ai-accent);
+    font-family: var(--ai-sans); font-size: 12px; font-weight: 600; cursor: pointer;
+    transition: background .14s, color .14s, transform .18s var(--ai-bounce);
+  }
+  .hc-ai-oauth-btn[hidden] { display: none !important; }
+  .hc-ai-oauth-btn:hover { background: var(--ai-accent); color: #fff; }
+  .hc-ai-oauth-btn:active { transform: scale(.98); }
+  [data-theme="dark"] .hc-ai-oauth-btn { border-color: rgba(96, 165, 250, .45); }
 
   .hc-ai-store-mode { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
   .hc-ai-tier-mode { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
@@ -2643,6 +2656,37 @@
     return "Bearer " + k;
   }
 
+  function toBase64Url(bytes) {
+    var bin = "";
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+
+  async function generatePkcePair() {
+    if (!window.crypto || !window.crypto.subtle || !window.crypto.getRandomValues) {
+      throw new Error("UNSUPPORTED_CRYPTO");
+    }
+    var buf = new Uint8Array(32);
+    window.crypto.getRandomValues(buf);
+    var verifier = toBase64Url(buf);
+    var enc = new TextEncoder().encode(verifier);
+    var digest = await window.crypto.subtle.digest("SHA-256", enc);
+    var challenge = toBase64Url(new Uint8Array(digest));
+    return { verifier: verifier, challenge: challenge };
+  }
+
+  function buildOpenRouterAuthUrl(callbackUrl, codeChallenge) {
+    var parsed = new URL(String(callbackUrl || ""));
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      throw new Error("INVALID_CALLBACK");
+    }
+    parsed.searchParams.delete("code");
+    var cleanCb = parsed.toString();
+    return "https://openrouter.ai/auth?callback_url=" + encodeURIComponent(cleanCb) +
+      "&code_challenge=" + encodeURIComponent(String(codeChallenge || "")) +
+      "&code_challenge_method=S256";
+  }
+
   /* ---------- UI 挂载 ---------- */
   function mount() {
     var style = document.createElement("style");
@@ -2806,6 +2850,7 @@
                   '<a class="hc-ai-getkey" id="hcAiGetKey" href="https://platform.deepseek.com/api_keys" target="_blank" rel="noopener">获取 API ↗</a>' +
                 '</div>' +
                 '<input id="hcAiKey" type="password" autocomplete="new-password" placeholder="sk-...">' +
+                '<button type="button" class="hc-ai-oauth-btn" id="hcAiOrOauthBtn" hidden>一键登录 OpenRouter（自动获取免费 Key）</button>' +
               '</div>' +
               '<div class="hc-ai-field"><label for="hcAiBase">Base URL（HTTPS / 本机回环）</label><input id="hcAiBase" placeholder="https://api.deepseek.com/v1"></div>' +
               '<div class="hc-ai-field"><label for="hcAiModel">模型名称</label><input id="hcAiModel" placeholder="deepseek-chat"></div>' +
@@ -2915,6 +2960,7 @@
     var keyEl = panel.querySelector("#hcAiKey");
     var modelEl = panel.querySelector("#hcAiModel");
     var getKeyEl = panel.querySelector("#hcAiGetKey");
+    var orOauthBtnEl = panel.querySelector("#hcAiOrOauthBtn");
     var storeModeEl = panel.querySelector("#hcAiStoreMode");
     var tierModeEl = panel.querySelector("#hcAiTierMode");
     var clearKeyEl = panel.querySelector("#hcAiClearKey");
@@ -3176,6 +3222,9 @@
         getKeyEl.hidden = false;
       } else {
         getKeyEl.hidden = true;
+      }
+      if (orOauthBtnEl) {
+        orOauthBtnEl.hidden = !(p && p.oauth === "openrouter");
       }
     }
 
@@ -4477,6 +4526,7 @@
         try { sessionStorage.removeItem(HIST_KEYS[m]); } catch (e) {}
       });
       try { sessionStorage.removeItem(RESP_CACHE_KEY); } catch (e) {}
+      try { sessionStorage.removeItem(OR_PKCE_KEY); } catch (e) {}
       inputEl.value = "";
       renderQuoteBar(null);
       syncKeyInputPlaceholder();
@@ -4977,10 +5027,101 @@
       }
     });
 
+      if (orOauthBtnEl) {
+        orOauthBtnEl.onclick = async function () {
+          try {
+            var pair = await generatePkcePair();
+            sessionStorage.setItem(OR_PKCE_KEY, JSON.stringify({ verifier: pair.verifier, ts: Date.now() }));
+            cfg.preset = "openrouter";
+            cfg.baseUrl = "https://openrouter.ai/api/v1";
+            var typedModel = (modelEl && modelEl.value || "").trim();
+            cfg.model = (typedModel && typedModel.indexOf("/") >= 0) ? typedModel : "openrouter/free";
+            saveCfg(cfg);
+            var authUrl = buildOpenRouterAuthUrl(window.location.href, pair.challenge);
+            window.location.assign(authUrl);
+          } catch (err) {
+            statusEl.textContent = "当前浏览器或非 HTTPS 环境不支持一键登录，请点上方链接手动获取 Key";
+            statusEl.className = "hc-ai-status err";
+          }
+        };
+      }
+
+      async function handleOpenRouterOAuthCallback() {
+        var params;
+        try { params = new URLSearchParams(window.location.search || ""); } catch (e) { return; }
+        var code = params.get("code");
+        var rawPkce = null;
+        try { rawPkce = sessionStorage.getItem(OR_PKCE_KEY); } catch (e) {}
+        if (!code || !rawPkce) return;
+
+        try { sessionStorage.removeItem(OR_PKCE_KEY); } catch (e) {}
+        try {
+          params.delete("code");
+          var qs = params.toString();
+          var cleanUrl = window.location.pathname + (qs ? "?" + qs : "") + (window.location.hash || "");
+          window.history.replaceState({}, "", cleanUrl);
+        } catch (e) {}
+
+        var verifier = "";
+        try {
+          var parsedPkce = JSON.parse(rawPkce);
+          if (parsedPkce && typeof parsedPkce.verifier === "string" && (!parsedPkce.ts || Date.now() - parsedPkce.ts <= 900000)) {
+            verifier = parsedPkce.verifier;
+          }
+        } catch (e) {}
+        if (!verifier) return;
+
+        openPanel(true);
+        openSettings(true, true);
+        statusEl.textContent = "正在完成 OpenRouter 授权…";
+        statusEl.className = "hc-ai-status";
+
+        try {
+          var resp = await fetch("https://openrouter.ai/api/v1/auth/keys", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+            redirect: "error",
+            body: JSON.stringify({
+              code: code,
+              code_verifier: verifier,
+              code_challenge_method: "S256"
+            })
+          });
+          if (!resp.ok) throw new Error("HTTP " + resp.status);
+          var data = await resp.json();
+          var newKey = data && typeof data.key === "string" ? data.key.trim() : "";
+          if (!newKey) throw new Error("未返回有效 Key");
+
+          cfg.preset = "openrouter";
+          cfg.baseUrl = "https://openrouter.ai/api/v1";
+          if (!cfg.model || cfg.model.indexOf("/") < 0) cfg.model = "openrouter/free";
+          runtimeApiKey = newKey;
+          runtimeApiKeyHost = "openrouter.ai";
+          if (cfg.storageMode === "session") saveSessionKey(newKey, "openrouter.ai");
+          else saveSessionKey("", "");
+          saveCfg(cfg);
+          if (baseEl) baseEl.value = cfg.baseUrl;
+          if (modelEl) modelEl.value = cfg.model;
+          renderPresets();
+          syncKeyInputPlaceholder();
+          syncHeaderState();
+          syncStoreModeUI();
+          renderHistory();
+          statusEl.textContent = "OpenRouter 一键登录成功，已自动配置免费模型";
+          statusEl.className = "hc-ai-status ok";
+        } catch (err) {
+          statusEl.textContent = "OpenRouter 授权换取 Key 失败：" + ((err && err.message) || "网络或跨域异常");
+          statusEl.className = "hc-ai-status err";
+        }
+      }
+
     syncHeaderState();
     syncModePlaceholder();
     renderQuoteBar(curSession().quote);
     renderHistory();
+    handleOpenRouterOAuthCallback();
 
     var staleLauncher = document.getElementById("hc-ai-launcher");
     if (staleLauncher && staleLauncher.parentNode) staleLauncher.parentNode.removeChild(staleLauncher);
