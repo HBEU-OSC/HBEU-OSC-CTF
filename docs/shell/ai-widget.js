@@ -4527,6 +4527,8 @@
       });
       try { sessionStorage.removeItem(RESP_CACHE_KEY); } catch (e) {}
       try { sessionStorage.removeItem(OR_PKCE_KEY); } catch (e) {}
+      pendingOrPkce = null;
+      pendingOrAuthWin = null;
       inputEl.value = "";
       renderQuoteBar(null);
       syncKeyInputPlaceholder();
@@ -5027,50 +5029,10 @@
       }
     });
 
-      if (orOauthBtnEl) {
-        orOauthBtnEl.onclick = async function () {
-          try {
-            var pair = await generatePkcePair();
-            sessionStorage.setItem(OR_PKCE_KEY, JSON.stringify({ verifier: pair.verifier, ts: Date.now() }));
-            cfg.preset = "openrouter";
-            cfg.baseUrl = "https://openrouter.ai/api/v1";
-            var typedModel = (modelEl && modelEl.value || "").trim();
-            cfg.model = (typedModel && typedModel.indexOf("/") >= 0) ? typedModel : "openrouter/free";
-            saveCfg(cfg);
-            var authUrl = buildOpenRouterAuthUrl(window.location.href, pair.challenge);
-            window.location.assign(authUrl);
-          } catch (err) {
-            statusEl.textContent = "当前浏览器或非 HTTPS 环境不支持一键登录，请点上方链接手动获取 Key";
-            statusEl.className = "hc-ai-status err";
-          }
-        };
-      }
+      var pendingOrPkce = null;
+      var pendingOrAuthWin = null;
 
-      async function handleOpenRouterOAuthCallback() {
-        var params;
-        try { params = new URLSearchParams(window.location.search || ""); } catch (e) { return; }
-        var code = params.get("code");
-        var rawPkce = null;
-        try { rawPkce = sessionStorage.getItem(OR_PKCE_KEY); } catch (e) {}
-        if (!code || !rawPkce) return;
-
-        try { sessionStorage.removeItem(OR_PKCE_KEY); } catch (e) {}
-        try {
-          params.delete("code");
-          var qs = params.toString();
-          var cleanUrl = window.location.pathname + (qs ? "?" + qs : "") + (window.location.hash || "");
-          window.history.replaceState({}, "", cleanUrl);
-        } catch (e) {}
-
-        var verifier = "";
-        try {
-          var parsedPkce = JSON.parse(rawPkce);
-          if (parsedPkce && typeof parsedPkce.verifier === "string" && (!parsedPkce.ts || Date.now() - parsedPkce.ts <= 900000)) {
-            verifier = parsedPkce.verifier;
-          }
-        } catch (e) {}
-        if (!verifier) return;
-
+      async function exchangeOpenRouterCode(code, verifier) {
         openPanel(true);
         openSettings(true, true);
         statusEl.textContent = "正在完成 OpenRouter 授权…";
@@ -5115,6 +5077,87 @@
           statusEl.textContent = "OpenRouter 授权换取 Key 失败：" + ((err && err.message) || "网络或跨域异常");
           statusEl.className = "hc-ai-status err";
         }
+      }
+
+      window.addEventListener("message", function (e) {
+        if (e.origin !== window.location.origin) return;
+        if (!pendingOrPkce || !pendingOrAuthWin || e.source !== pendingOrAuthWin) return;
+        var d = e.data;
+        if (!d || d.type !== "hc-ai-or-code" || typeof d.code !== "string" || !d.code) return;
+        var pkce = pendingOrPkce;
+        var winRef = pendingOrAuthWin;
+        pendingOrPkce = null;
+        pendingOrAuthWin = null;
+        try { if (winRef && !winRef.closed) winRef.close(); } catch (err) {}
+        if (pkce.ts && Date.now() - pkce.ts > 900000) return;
+        exchangeOpenRouterCode(d.code, pkce.verifier);
+      });
+
+      if (orOauthBtnEl) {
+        orOauthBtnEl.onclick = async function () {
+          var authWin = null;
+          try { authWin = window.open("", "_blank"); } catch (e) {}
+          if (authWin) {
+            try {
+              authWin.document.open();
+              authWin.document.write('<!DOCTYPE html><meta charset="utf-8"><title>正在前往 OpenRouter 授权…</title><p style="font-family:sans-serif;padding:32px;color:#334155;">正在前往 OpenRouter 授权页面，请稍候…</p>');
+              authWin.document.close();
+            } catch (e) {}
+          }
+          try {
+            var pair = await generatePkcePair();
+            cfg.preset = "openrouter";
+            cfg.baseUrl = "https://openrouter.ai/api/v1";
+            var typedModel = (modelEl && modelEl.value || "").trim();
+            cfg.model = (typedModel && typedModel.indexOf("/") >= 0) ? typedModel : "openrouter/free";
+            saveCfg(cfg);
+            var authUrl = buildOpenRouterAuthUrl(window.location.href, pair.challenge);
+            if (authWin && !authWin.closed) {
+              pendingOrPkce = { verifier: pair.verifier, ts: Date.now() };
+              pendingOrAuthWin = authWin;
+              statusEl.textContent = "已在新窗口打开 OpenRouter，请完成登录授权…";
+              statusEl.className = "hc-ai-status";
+              authWin.location.replace(authUrl);
+            } else {
+              sessionStorage.setItem(OR_PKCE_KEY, JSON.stringify({ verifier: pair.verifier, ts: Date.now() }));
+              window.location.assign(authUrl);
+            }
+          } catch (err) {
+            if (authWin && !authWin.closed) {
+              try { authWin.close(); } catch (e) {}
+            }
+            statusEl.textContent = "当前浏览器或非 HTTPS 环境不支持一键登录，请点上方链接手动获取 Key";
+            statusEl.className = "hc-ai-status err";
+          }
+        };
+      }
+
+      async function handleOpenRouterOAuthCallback() {
+        var params;
+        try { params = new URLSearchParams(window.location.search || ""); } catch (e) { return; }
+        var code = params.get("code");
+        var rawPkce = null;
+        try { rawPkce = sessionStorage.getItem(OR_PKCE_KEY); } catch (e) {}
+        if (!code || !rawPkce) return;
+
+        try { sessionStorage.removeItem(OR_PKCE_KEY); } catch (e) {}
+        try {
+          params.delete("code");
+          var qs = params.toString();
+          var cleanUrl = window.location.pathname + (qs ? "?" + qs : "") + (window.location.hash || "");
+          window.history.replaceState({}, "", cleanUrl);
+        } catch (e) {}
+
+        var verifier = "";
+        try {
+          var parsedPkce = JSON.parse(rawPkce);
+          if (parsedPkce && typeof parsedPkce.verifier === "string" && (!parsedPkce.ts || Date.now() - parsedPkce.ts <= 900000)) {
+            verifier = parsedPkce.verifier;
+          }
+        } catch (e) {}
+        if (!verifier) return;
+
+        exchangeOpenRouterCode(code, verifier);
       }
 
     syncHeaderState();

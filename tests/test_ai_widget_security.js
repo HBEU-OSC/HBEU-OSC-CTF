@@ -129,4 +129,10 @@ assert(oauthFetchBlk.includes('credentials: "omit"'), "OAuth 换 Key 请求必�
 assert(oauthFetchBlk.includes('referrerPolicy: "no-referrer"'), "OAuth 换 Key 请求必须剥离 Referrer");
 assert(oauthFetchBlk.includes('redirect: "error"'), "OAuth 换 Key 请求必须禁用重定向");
 
+assert(src.includes("if (e.origin !== window.location.origin) return;"), "OAuth 弹窗消息监听必须严格校验同源 origin");
+assert(src.includes("e.source !== pendingOrAuthWin"), "OAuth 弹窗消息监听必须校验窗口来源");
+const shellSrc = fs.readFileSync(path.resolve(__dirname, "..", "docs", "shell", "shell.js"), "utf8");
+assert(shellSrc.includes('postMessage({ type: "hc-ai-or-code", code: orCode }, window.location.origin)'), "OAuth 弹窗回传必须限定 targetOrigin 为 window.location.origin");
+assert(!shellSrc.includes('postMessage({ type: "hc-ai-or-code", code: orCode }, "*")'), "OAuth 弹窗回传不得使用通配符 targetOrigin");
+
 console.log("AI_WIDGET_SECURITY_TESTS_OK");

@@ -302,8 +302,20 @@
       });
       document.body.appendChild(btn);
       try {
-        if (sessionStorage.getItem("hc-ai-or-pkce-v1") && /[?&]code=/.test(window.location.search || "")) {
-          triggerLoad();
+        var sp = new URLSearchParams(window.location.search || "");
+        var orCode = sp.get("code");
+        if (orCode) {
+          if (window.opener && window.opener !== window) {
+            window.opener.postMessage({ type: "hc-ai-or-code", code: orCode }, window.location.origin);
+            sp.delete("code");
+            var cleanQs = sp.toString();
+            window.history.replaceState({}, "", window.location.pathname + (cleanQs ? "?" + cleanQs : "") + (window.location.hash || ""));
+            window.close();
+            return;
+          }
+          if (sessionStorage.getItem("hc-ai-or-pkce-v1")) {
+            triggerLoad();
+          }
         }
       } catch (e) {}
     } catch (err) {
