@@ -135,4 +135,11 @@ const shellSrc = fs.readFileSync(path.resolve(__dirname, "..", "docs", "shell", 
 assert(shellSrc.includes('postMessage({ type: "hc-ai-or-code", code: orCode }, window.location.origin)'), "OAuth 弹窗回传必须限定 targetOrigin 为 window.location.origin");
 assert(!shellSrc.includes('postMessage({ type: "hc-ai-or-code", code: orCode }, "*")'), "OAuth 弹窗回传不得使用通配符 targetOrigin");
 
+// 10. 国内免费预设推荐模型胶囊校验
+const sfPreset = api.PRESETS.find((p) => p.id === "siliconflow");
+const zpPreset = api.PRESETS.find((p) => p.id === "zhipu");
+assert(sfPreset && Array.isArray(sfPreset.quickModels) && sfPreset.quickModels.some((m) => m.id === "Qwen/Qwen2.5-7B-Instruct"), "硅基流动预设应包含推荐免费模型");
+assert(zpPreset && Array.isArray(zpPreset.quickModels) && zpPreset.quickModels.some((m) => m.id === "glm-4-flash"), "智谱预设应包含 glm-4-flash 免费模型");
+assert(orPreset && Array.isArray(orPreset.quickModels) && orPreset.quickModels.some((m) => m.id === "openrouter/free"), "OpenRouter 预设应包含自动免费路由");
+
 console.log("AI_WIDGET_SECURITY_TESTS_OK");

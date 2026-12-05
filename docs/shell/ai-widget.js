@@ -80,12 +80,12 @@
   var SECRET_LEAK_RE = /(?:sk-[A-Za-z0-9_-]{20,}|ghp_[A-Za-z0-9]{36}|AIza[0-9A-Za-z_-]{35}|-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----)/;
 
   var PRESETS = [
-    { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", needKey: true, keyUrl: "https://platform.deepseek.com/api_keys", keyLabel: "获取 DeepSeek API ↗" },
-    { id: "siliconflow", name: "硅基流动", baseUrl: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen2.5-7B-Instruct", needKey: true, keyUrl: "https://cloud.siliconflow.cn/account/ak", keyLabel: "获取硅基流动 API ↗" },
-    { id: "zhipu", name: "智谱 GLM", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash", needKey: true, keyUrl: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys", keyLabel: "获取智谱 API ↗" },
-    { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", needKey: true, keyUrl: "https://platform.openai.com/api-keys", keyLabel: "获取 OpenAI API ↗" },
-    { id: "openrouter", name: "OpenRouter 免费", baseUrl: "https://openrouter.ai/api/v1", model: "openrouter/free", needKey: true, keyUrl: "https://openrouter.ai/keys", keyLabel: "手动获取 Key ↗", oauth: "openrouter" },
-    { id: "ollama", name: "本地 Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", needKey: false, keyUrl: "https://ollama.com/download", keyLabel: "下载 Ollama ↗" }
+    { id: "deepseek", name: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat", needKey: true, keyUrl: "https://platform.deepseek.com/api_keys", keyLabel: "获取 DeepSeek API ↗", tip: "国内直连 · 官方按量计费，性价比高", quickModels: [{ id: "deepseek-chat", label: "DeepSeek-V3" }, { id: "deepseek-reasoner", label: "DeepSeek-R1" }] },
+    { id: "siliconflow", name: "硅基流动", baseUrl: "https://api.siliconflow.cn/v1", model: "Qwen/Qwen2.5-7B-Instruct", needKey: true, keyUrl: "https://cloud.siliconflow.cn/account/ak", keyLabel: "获取硅基流动 API ↗", tip: "国内直连 · 注册送额度，标注「免费」的模型可零成本调用", quickModels: [{ id: "Qwen/Qwen2.5-7B-Instruct", label: "Qwen2.5-7B 免费" }, { id: "THUDM/glm-4-9b-chat", label: "GLM-4-9B 免费" }, { id: "deepseek-ai/DeepSeek-R1-Distill-Qwen-7B", label: "R1-Qwen-7B 免费" }] },
+    { id: "zhipu", name: "智谱 GLM", baseUrl: "https://open.bigmodel.cn/api/paas/v4", model: "glm-4-flash", needKey: true, keyUrl: "https://open.bigmodel.cn/usercenter/proj-mgmt/apikeys", keyLabel: "获取智谱 API ↗", tip: "国内直连 · GLM-4-Flash 官方免费模型，1 分钟领 Key 即用", quickModels: [{ id: "glm-4-flash", label: "GLM-4-Flash 免费" }, { id: "glm-4-flashx", label: "GLM-4-FlashX" }] },
+    { id: "openai", name: "OpenAI", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", needKey: true, keyUrl: "https://platform.openai.com/api-keys", keyLabel: "获取 OpenAI API ↗", quickModels: [{ id: "gpt-4o-mini", label: "gpt-4o-mini" }] },
+    { id: "openrouter", name: "OpenRouter 免费", baseUrl: "https://openrouter.ai/api/v1", model: "openrouter/free", needKey: true, keyUrl: "https://openrouter.ai/keys", keyLabel: "手动获取 Key ↗", oauth: "openrouter", tip: "支持一键登录免复制 Key，openrouter/free 自动路由当前可用免费模型", quickModels: [{ id: "openrouter/free", label: "自动免费路由" }] },
+    { id: "ollama", name: "本地 Ollama", baseUrl: "http://127.0.0.1:11434/v1", model: "qwen2.5:7b", needKey: false, keyUrl: "https://ollama.com/download", keyLabel: "下载 Ollama ↗", tip: "本机回环直连 · 零网络依赖、免 API Key", quickModels: [{ id: "qwen2.5:7b", label: "qwen2.5:7b" }, { id: "deepseek-r1:8b", label: "deepseek-r1:8b" }] }
   ];
 
   var QUICK_PROMPTS_BY_MODE = {
@@ -597,6 +597,17 @@
   .hc-ai-oauth-btn:hover { background: var(--ai-accent); color: #fff; }
   .hc-ai-oauth-btn:active { transform: scale(.98); }
   [data-theme="dark"] .hc-ai-oauth-btn { border-color: rgba(96, 165, 250, .45); }
+  .hc-ai-preset-tip { font-size: 11px; color: var(--ai-muted); line-height: 1.45; margin-top: -2px; }
+  .hc-ai-preset-tip[hidden] { display: none !important; }
+  .hc-ai-model-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 6px; }
+  .hc-ai-model-chips[hidden] { display: none !important; }
+  .hc-ai-mchip {
+    font-family: var(--ai-sans); font-size: 11px; line-height: 1.25; padding: 3px 8px;
+    border-radius: 999px; border: 1px solid var(--ai-line); background: var(--ai-bg);
+    color: var(--ai-fg2); cursor: pointer; transition: border-color .14s, color .14s, background .14s;
+  }
+  .hc-ai-mchip:hover { border-color: var(--ai-accent); color: var(--ai-accent); }
+  .hc-ai-mchip.on { border-color: var(--ai-accent); background: var(--ai-accent-soft); color: var(--ai-accent); font-weight: 600; }
 
   .hc-ai-store-mode { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
   .hc-ai-tier-mode { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
@@ -2844,6 +2855,7 @@
                 '<button type="button" class="hc-ai-clear-link" id="hcAiClearKey" hidden>清除密钥与对话</button>' +
               '</div>' +
               '<div class="hc-ai-presets" id="hcAiPresets"></div>' +
+              '<div class="hc-ai-preset-tip" id="hcAiPresetTip" hidden></div>' +
               '<div class="hc-ai-field">' +
                 '<div class="hc-ai-field-head">' +
                   '<label for="hcAiKey">API Key（本地 Ollama 可留空）</label>' +
@@ -2853,7 +2865,7 @@
                 '<button type="button" class="hc-ai-oauth-btn" id="hcAiOrOauthBtn" hidden>一键登录 OpenRouter（自动获取免费 Key）</button>' +
               '</div>' +
               '<div class="hc-ai-field"><label for="hcAiBase">Base URL（HTTPS / 本机回环）</label><input id="hcAiBase" placeholder="https://api.deepseek.com/v1"></div>' +
-              '<div class="hc-ai-field"><label for="hcAiModel">模型名称</label><input id="hcAiModel" placeholder="deepseek-chat"></div>' +
+              '<div class="hc-ai-field"><label for="hcAiModel">模型名称</label><input id="hcAiModel" placeholder="deepseek-chat"><div class="hc-ai-model-chips" id="hcAiModelChips" hidden></div></div>' +
               '<div class="hc-ai-field"><label>密钥存储方式</label>' +
                 '<div class="hc-ai-store-mode" id="hcAiStoreMode">' +
                   '<button type="button" class="hc-ai-store-opt" data-store="memory"><span class="st-t">仅存内存</span><span class="st-d">刷新即毁（最安全）</span></button>' +
@@ -2956,9 +2968,11 @@
     var dockBtnEl = panel.querySelector("#hcAiDockBtn");
     var exportingNote = false;
     var presetsEl = panel.querySelector("#hcAiPresets");
+    var presetTipEl = panel.querySelector("#hcAiPresetTip");
     var baseEl = panel.querySelector("#hcAiBase");
     var keyEl = panel.querySelector("#hcAiKey");
     var modelEl = panel.querySelector("#hcAiModel");
+    var modelChipsEl = panel.querySelector("#hcAiModelChips");
     var getKeyEl = panel.querySelector("#hcAiGetKey");
     var orOauthBtnEl = panel.querySelector("#hcAiOrOauthBtn");
     var storeModeEl = panel.querySelector("#hcAiStoreMode");
@@ -3228,6 +3242,30 @@
       }
     }
 
+    function renderModelChips() {
+      if (!modelChipsEl) return;
+      var activePreset = PRESETS.find(function (item) { return item.id === cfg.preset; });
+      var list = (activePreset && Array.isArray(activePreset.quickModels)) ? activePreset.quickModels : [];
+      if (!list.length) {
+        modelChipsEl.innerHTML = "";
+        modelChipsEl.hidden = true;
+        return;
+      }
+      var curModel = (modelEl && modelEl.value || "").trim();
+      modelChipsEl.innerHTML = list.map(function (m) {
+        return '<button type="button" class="hc-ai-mchip' + (curModel === m.id ? " on" : "") + '" data-model="' + esc(m.id) + '" title="' + esc(m.id) + '">' + esc(m.label || m.id) + "</button>";
+      }).join("");
+      modelChipsEl.hidden = false;
+      modelChipsEl.querySelectorAll(".hc-ai-mchip").forEach(function (chip) {
+        chip.onclick = function () {
+          if (modelEl) modelEl.value = chip.dataset.model || "";
+          renderModelChips();
+        };
+      });
+    }
+
+    if (modelEl) modelEl.addEventListener("input", renderModelChips);
+
     function renderPresets() {
       presetsEl.innerHTML = PRESETS.map(function (p) {
         return '<button type="button" class="hc-ai-preset' + (cfg.preset === p.id ? " on" : "") + '" data-preset="' + p.id + '">' + esc(p.name) + "</button>";
@@ -3238,7 +3276,17 @@
         baseEl.readOnly = !isOllama;
         if (activePreset && !isOllama && activePreset.baseUrl) baseEl.value = activePreset.baseUrl;
       }
+      if (presetTipEl) {
+        if (activePreset && activePreset.tip) {
+          presetTipEl.textContent = activePreset.tip;
+          presetTipEl.hidden = false;
+        } else {
+          presetTipEl.textContent = "";
+          presetTipEl.hidden = true;
+        }
+      }
       updateGetKeyLink();
+      renderModelChips();
       presetsEl.querySelectorAll(".hc-ai-preset").forEach(function (b) {
         b.onclick = function () {
           var p = PRESETS.find(function (item) { return item.id === b.dataset.preset; });
