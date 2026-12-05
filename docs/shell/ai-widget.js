@@ -2178,12 +2178,12 @@
       );
     } else {
       parts.push(
-        "当前处于【直答助教模式】：直接给出清晰结论、原理解释、可复现的命令/代码片段与排错要点，尽量简洁实用。"
+        "当前处于【直答助教模式】：直接给出清晰结论与原理解释；仅在问题涉及实操或排错时补充必要的代码/命令片段，不涉及则直接省略，不硬凑空小节。"
       );
     }
     if (cfg.tokenTier === "eco") {
       parts.push(
-        "当前开启【省流模式】：请直奔核心结论、关键原理与最小可复现代码/命令，省略寒暄铺垫与重复背景。"
+        "当前开启【省流模式】：请直奔核心结论与关键要点，省略寒暄铺垫；仅在需要实操时给精简代码或命令，不涉及命令时不要额外输出「无命令」类空段落。"
       );
     }
     if (cfg.usePageCtx && pageCtx && pageCtx.text) {
@@ -2200,7 +2200,7 @@
     var prof = getTierProfile(cfg, effectiveTier);
     var parts = [];
     if (cfg && cfg.tokenTier === "auto" && effectiveTier === "eco") {
-      parts.push("[本轮请精炼作答：直奔核心结论与最小关键命令，省略寒暄铺垫]");
+      parts.push("[本轮请精炼作答：直奔核心结论，省略寒暄铺垫；仅在涉及实操时附必要命令或代码，不要硬凑「最小关键命令：无」等空小节]");
     }
     if (selectionCtx && selectionCtx.text) {
       var selLines = [selectionCtx.fromInteractive ? "【来自互动教学窗口的疑问片段】" : "【学习者选中文本的局部上下文语境】"];
@@ -5219,6 +5219,10 @@
     if (window.__hcAiAutoOpen) {
       window.__hcAiAutoOpen = false;
       openPanel(true);
+    }
+    if (window.__hcAiShowSelOnLoad) {
+      window.__hcAiShowSelOnLoad = false;
+      setTimeout(refreshSelectionBar, 20);
     }
   }
 

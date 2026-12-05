@@ -272,10 +272,15 @@
         '<path d="M12 3l1.8 5L19 10l-5.2 2L12 17l-1.8-5L5 10l5.2-2L12 3z"/>' +
         '<path d="M19 15l.8 2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8.8-2z"/></svg>';
 
-      function triggerLoad() {
-        if (window.__hcAiWidget || loading) return;
+      function triggerLoad(autoOpen) {
+        var shouldOpen = autoOpen !== false;
+        if (window.__hcAiWidget || loading) {
+          if (shouldOpen) window.__hcAiAutoOpen = true;
+          return;
+        }
         loading = true;
-        window.__hcAiAutoOpen = true;
+        window.__hcAiAutoOpen = shouldOpen;
+        if (!shouldOpen) window.__hcAiShowSelOnLoad = true;
         btn.style.opacity = ".72";
         var s = document.createElement("script");
         s.async = true;
@@ -283,13 +288,14 @@
         s.onerror = function () {
           loading = false;
           window.__hcAiAutoOpen = false;
+          window.__hcAiShowSelOnLoad = false;
           btn.style.opacity = "1";
           btn.title = "CTF 助教加载失败，点击重试";
         };
         document.body.appendChild(s);
       }
 
-      btn.addEventListener("click", triggerLoad);
+      btn.addEventListener("click", function () { triggerLoad(true); });
       document.addEventListener("keydown", function onAiKey(e) {
         if (window.__hcAiWidget) {
           document.removeEventListener("keydown", onAiKey);
@@ -297,8 +303,27 @@
         }
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key === "/") {
           e.preventDefault();
-          triggerLoad();
+          triggerLoad(true);
         }
+      });
+      document.addEventListener("mouseup", function onSelWake(e) {
+        if (window.__hcAiWidget) {
+          document.removeEventListener("mouseup", onSelWake);
+          return;
+        }
+        if (e.target && e.target.closest && e.target.closest("input, textarea, [contenteditable='true'], #hc-ai-launcher")) return;
+        setTimeout(function () {
+          if (window.__hcAiWidget) {
+            document.removeEventListener("mouseup", onSelWake);
+            return;
+          }
+          var sel = window.getSelection ? window.getSelection() : null;
+          if (!sel || sel.isCollapsed || String(sel.toString() || "").trim().length < 2) return;
+          var scope = document.querySelector(".hc-article, main");
+          if (scope && sel.anchorNode && !scope.contains(sel.anchorNode)) return;
+          document.removeEventListener("mouseup", onSelWake);
+          triggerLoad(false);
+        }, 15);
       });
       document.body.appendChild(btn);
       try {
@@ -314,7 +339,7 @@
             return;
           }
           if (sessionStorage.getItem("hc-ai-or-pkce-v1")) {
-            triggerLoad();
+            triggerLoad(true);
           }
         }
       } catch (e) {}
